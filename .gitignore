@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# AI Studio temporary files
+.aistudio/
+
+# Logs and cache
+*.log
+.cache/
+.vite/
+
+# OS files
+.DS_Store
+Thumbs.db

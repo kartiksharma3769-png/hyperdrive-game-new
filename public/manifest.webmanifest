@@ -1,0 +1,18 @@
+{
+  "name": "HYPERDRIVE: INFINITE",
+  "short_name": "HYPERDRIVE",
+  "description": "3D Solar-Powered Endless Glider — race the setting sun across shifting geometric horizons.",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b1120",
+  "theme_color": "#0b1120",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
