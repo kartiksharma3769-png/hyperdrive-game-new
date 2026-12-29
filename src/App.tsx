@@ -41,7 +41,7 @@ import {
   mapPointerDeltaForRotation,
   resolvePostPrivacyPhase,
   resolvePostSplashPhase,
-  shouldUseLandscapeViewportRotation,
+  landscapeStage,
 } from './game/rules';
 import type {
   AbilityId,
@@ -185,7 +185,7 @@ export default function App() {
 
   const turntableDraggingRef = useRef(false);
   const prevDragPosRef = useRef({ x: 0, y: 0 });
-  const landscapeRequestedRef = useRef(false);
+  const fullscreenPending = useRef(false);
 
   const [viewport, setViewport] = useState(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 1440,
@@ -196,17 +196,11 @@ export default function App() {
         : false,
   }));
 
-  const isLandscapeRotated = shouldUseLandscapeViewportRotation(
-    viewport.width,
-    viewport.height,
-    viewport.isCoarsePointer,
-  );
+  const stage = landscapeStage(viewport.width, viewport.height, viewport.isCoarsePointer);
+  const isLandscapeRotated = stage.rotated;
   const isLandscapeRotatedRef = useRef(isLandscapeRotated);
   isLandscapeRotatedRef.current = isLandscapeRotated;
-
-  const effectiveWidth = isLandscapeRotated ? viewport.height : viewport.width;
-  const effectiveHeight = isLandscapeRotated ? viewport.width : viewport.height;
-  const compactLandscape = effectiveWidth > effectiveHeight && effectiveHeight <= 520;
+  const compactLandscape = stage.height <= 520;
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -274,23 +268,34 @@ export default function App() {
   }, [commitProfile]);
 
   useEffect(() => {
+    const pointer = window.matchMedia('(pointer: coarse)');
     const syncViewportState = () => {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-      setViewport({ width: w, height: h, isCoarsePointer: coarse });
+      setViewport({ width: window.innerWidth, height: window.innerHeight, isCoarsePointer: pointer.matches });
     };
-    window.addEventListener('resize', syncViewportState);
-    window.addEventListener('orientationchange', syncViewportState);
+    const resetOrientation = () => {
+      engineRef.current?.setAnalogSteer(0);
+      engineRef.current?.setKey('nitro', false);
+      engineRef.current?.recenterGyro();
+      syncViewportState();
+    };
+    const events = ['resize', 'pageshow'] as const;
+    for (const event of events) window.addEventListener(event, syncViewportState);
+    window.addEventListener('orientationchange', resetOrientation);
+    screen.orientation?.addEventListener?.('change', resetOrientation);
+    document.addEventListener('fullscreenchange', syncViewportState);
+    pointer.addEventListener?.('change', syncViewportState);
+    syncViewportState();
     return () => {
-      window.removeEventListener('resize', syncViewportState);
-      window.removeEventListener('orientationchange', syncViewportState);
+      for (const event of events) window.removeEventListener(event, syncViewportState);
+      window.removeEventListener('orientationchange', resetOrientation);
+      screen.orientation?.removeEventListener?.('change', resetOrientation);
+      document.removeEventListener('fullscreenchange', syncViewportState);
+      pointer.removeEventListener?.('change', syncViewportState);
     };
   }, []);
 
   useEffect(() => {
-    document.body.dataset.orientation =
-      isLandscapeRotated || viewport.width >= viewport.height ? 'landscape' : 'portrait';
+    document.body.dataset.orientation = 'landscape';
     const raf = requestAnimationFrame(() => {
       engineRef.current?.syncViewport();
     });
@@ -464,29 +469,25 @@ export default function App() {
     };
   }, [commitProfile, pushCallout]);
 
-  const requestMobileLandscape = useCallback(() => {
-    const isMobileViewport =
-      viewport.isCoarsePointer || Math.min(viewport.width, viewport.height) <= 768;
-    if (!isMobileViewport || landscapeRequestedRef.current) return;
-    landscapeRequestedRef.current = true;
-
-    if (document.fullscreenEnabled && !document.fullscreenElement) {
-      document.documentElement
-        .requestFullscreen?.()
-        .then(() => {
-          const orientation = screen.orientation as
-            | (ScreenOrientation & { lock?: (mode: string) => Promise<void> })
-            | undefined;
-          orientation?.lock?.('landscape').catch(() => {});
-        })
-        .catch(() => {});
-    } else {
-      const orientation = screen.orientation as
-        | (ScreenOrientation & { lock?: (mode: string) => Promise<void> })
-        | undefined;
-      orientation?.lock?.('landscape').catch(() => {});
+  const enterLandscape = useCallback(async () => {
+    if (fullscreenPending.current) return;
+    fullscreenPending.current = true;
+    try {
+      if (document.fullscreenEnabled && !document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      }
+      if (viewport.isCoarsePointer) {
+        const orientation = screen.orientation as
+          | (ScreenOrientation & { lock?: (mode: string) => Promise<void> })
+          | undefined;
+        await orientation?.lock?.('landscape');
+      }
+    } catch {
+      // Embedded browsers may reject either request. The CSS stage stays horizontal.
+    } finally {
+      fullscreenPending.current = false;
     }
-  }, [viewport.height, viewport.isCoarsePointer, viewport.width]);
+  }, [viewport.isCoarsePointer]);
 
   const handleLaunchGame = useCallback(() => {
     if (launchActiveRef.current) return;
@@ -494,7 +495,7 @@ export default function App() {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
-    requestMobileLandscape();
+    if (viewport.isCoarsePointer) void enterLandscape();
     soundRef.current?.init();
     triggerHaptic(profileRef.current.haptics, 18);
     setIntroPhase('DONE');
@@ -531,7 +532,7 @@ export default function App() {
         setLaunchLoading({ progress: currentProgress, fadingOut: false, gameMode: modeForRun });
       }
     }, 95);
-  }, [requestMobileLandscape]);
+  }, [enterLandscape, viewport.isCoarsePointer]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -639,7 +640,10 @@ export default function App() {
   useEffect(() => {
     const onDeviceOrientation = (e: DeviceOrientationEvent) => {
       if (profileRef.current.controlScheme !== 'GYRO') return;
-      const rawAngle = window.innerWidth > window.innerHeight ? e.beta || 0 : e.gamma || 0;
+      const angle = screen.orientation?.angle ?? window.orientation ?? 0;
+      const rawAngle = isLandscapeRotatedRef.current || Math.abs(angle) === 90 || angle === 270
+        ? (e.beta ?? 0) * (angle === 270 || angle === -90 ? -1 : 1)
+        : (e.gamma ?? 0) * (angle === 180 ? -1 : 1);
       engineRef.current?.setGyroInput(rawAngle);
     };
     window.addEventListener('deviceorientation', onDeviceOrientation);
@@ -697,7 +701,7 @@ export default function App() {
 
   const handleToggleFullscreen = () => {
     if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen?.().catch(() => {});
+      void enterLandscape();
     } else {
       document.exitFullscreen?.().catch(() => {});
     }
@@ -1343,15 +1347,14 @@ export default function App() {
 
   return (
     <div
-      onPointerDownCapture={() => {
-        soundRef.current?.init();
-        requestMobileLandscape();
+      onPointerDownCapture={() => soundRef.current?.init()}
+      className="game-stage"
+      data-rotated={isLandscapeRotated}
+      style={{
+        width: stage.width,
+        height: stage.height,
+        transform: `translate(-50%, -50%) rotate(${stage.rotated ? 90 : 0}deg) scale(${stage.scale})`,
       }}
-      className={
-        isLandscapeRotated
-          ? 'landscape-rotated-stage bg-[#0b1120]'
-          : 'relative w-full h-full overflow-hidden bg-[#0b1120]'
-      }
     >
       {/* Isolated 3D WebGL Viewport Container */}
       <div
@@ -1388,6 +1391,7 @@ export default function App() {
 
       {/* In-Game Solar Flight HUD */}
       <HudOverlay
+        key={isLandscapeRotated ? 'rotated' : 'native'}
         visible={
           telemetry.mode === 'PLAYING' ||
           telemetry.mode === 'PAUSED' ||

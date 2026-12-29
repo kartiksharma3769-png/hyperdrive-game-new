@@ -49,7 +49,7 @@ export const PlayStoreModal: React.FC<PlayStoreModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 modal-backdrop">
-      <div className="hud-glass w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl p-5 pb-safe border-t sm:border border-emerald-400/50 space-y-4 max-h-[90vh] overflow-y-auto custom-scroll shadow-[0_0_50px_rgba(0,0,0,0.85)] sheet-enter">
+      <div className="hud-glass w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl p-5 pb-safe border-t sm:border border-emerald-400/50 space-y-4 max-h-[90cqh] overflow-y-auto custom-scroll shadow-[0_0_50px_rgba(0,0,0,0.85)] sheet-enter">
         <div className="w-10 h-1 bg-slate-600/80 rounded-full mx-auto sm:hidden" />
 
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">

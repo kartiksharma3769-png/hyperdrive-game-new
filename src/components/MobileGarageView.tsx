@@ -186,7 +186,7 @@ export const MobileGarageView: React.FC<MobileGarageViewProps> = ({
       </div>
 
       {/* Bottom Slide-Up Hangar Drawer */}
-      <div className="hud-glass rounded-t-3xl border-t border-white/20 pointer-events-auto flex flex-col max-h-[54vh] min-h-[250px] w-full max-w-3xl mx-auto sheet-enter">
+      <div className="hud-glass rounded-t-3xl border-t border-white/20 pointer-events-auto flex flex-col max-h-[54cqh] min-h-[250px] w-full max-w-3xl mx-auto sheet-enter">
         <div className="w-10 h-1 bg-slate-600/80 rounded-full mx-auto mt-2 mb-1.5 shrink-0" />
 
         {/* 4 Hangar Sub-Tabs */}

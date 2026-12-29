@@ -308,7 +308,17 @@ export function shouldUseLandscapeViewportRotation(
   isCoarsePointer: boolean,
 ): boolean {
   if (width <= 0 || height <= 0) return false;
-  return height > width && (isCoarsePointer || width <= 640);
+  return height > width && isCoarsePointer;
+}
+
+// A narrow desktop window stays upright. A phone with rotation locked gets
+// a clockwise stage so its long edge still maps to the flight's horizontal axis.
+export function landscapeStage(width: number, height: number, touch: boolean) {
+  const rotated = shouldUseLandscapeViewportRotation(width, height, touch);
+  const w = Math.max(1, rotated ? height : width);
+  const h = Math.min(Math.max(1, rotated ? width : height), w * 0.8);
+  const scale = Math.min(1, w / 640, h / 320);
+  return { rotated, width: w / scale, height: h / scale, scale };
 }
 
 /**

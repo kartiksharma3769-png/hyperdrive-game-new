@@ -87,7 +87,7 @@ export function PilotVault({ profile, onClose }: { profile: PlayerProfile; onClo
         role="dialog"
         aria-modal="true"
         aria-label="Pilot vault"
-        className="w-full max-w-md max-h-[92dvh] overflow-auto rounded-2xl border border-cyan-500/40 p-5 bg-slate-950 text-white space-y-3"
+        className="w-full max-w-md max-h-[92cqh] overflow-auto rounded-2xl border border-cyan-500/40 p-5 bg-slate-950 text-white space-y-3"
       >
         <button className="float-right px-3" disabled={busy} onClick={onClose}>
           Close

@@ -107,6 +107,7 @@ export const MobileLobbyShell: React.FC<MobileLobbyShellProps> = ({
   onSelectTab,
   onSelectGameMode,
   onOpenSettings,
+  onToggleFullscreen,
   onOpenStore,
   onOpenStarterPack,
   onOpenVault,
@@ -384,7 +385,7 @@ export const MobileLobbyShell: React.FC<MobileLobbyShellProps> = ({
       <div className="deck-title">HYPERDRIVE <span>INFINITE</span></div>
 
       {/* 3. FOOTER: Version (left) | 3 Chunky Bevel Buttons: SHIPS / PLAY / CHECK (center) | MORE + Gear (right) */}
-      <footer className="w-full flex items-end justify-between px-2.5 sm:px-5 pb-[max(0.5rem,env(safe-area-inset-bottom))] gap-2">
+      <footer className="w-full flex items-end justify-between px-2.5 sm:px-5 pb-2 gap-2">
         {/* Bottom-Left: Version tag */}
         <div className="hidden sm:block text-[10px] font-bold text-slate-200/80 whitespace-nowrap shrink-0 pb-1">
           ₡ {profile.credits.toLocaleString()} · {profile.totalRuns} FLIGHTS
@@ -472,7 +473,7 @@ export const MobileLobbyShell: React.FC<MobileLobbyShellProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm bg-[#18213d] border-2 border-[#4e649c] rounded-2xl p-4 space-y-3 shadow-2xl sheet-enter"
+            className="w-full max-w-sm max-h-full overflow-y-auto bg-[#18213d] border-2 border-[#4e649c] rounded-2xl p-4 space-y-3 shadow-2xl sheet-enter"
           >
             <div className="flex items-center justify-between border-b border-[#344473] pb-2">
               <h3 className="font-condensed text-xl font-extrabold text-white tracking-wider uppercase">
@@ -489,6 +490,18 @@ export const MobileLobbyShell: React.FC<MobileLobbyShellProps> = ({
             </div>
 
             <div className="space-y-2">
+              {document.fullscreenEnabled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    onToggleFullscreen();
+                  }}
+                  className="w-full min-h-[42px] rounded-xl bg-[#194862] border border-cyan-300 text-white font-condensed font-bold tracking-wider uppercase cursor-pointer"
+                >
+                  {document.fullscreenElement ? 'Exit fullscreen' : 'Enter fullscreen'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

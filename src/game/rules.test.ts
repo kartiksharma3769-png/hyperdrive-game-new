@@ -35,6 +35,7 @@ import {
   resolveTunnelCollision,
   shouldOfferRevive,
   shouldUseLandscapeViewportRotation,
+  landscapeStage,
   stepSunAndSolar,
   getTutorialPromptText,
   computeProportionalSteerFromNormX,
@@ -134,7 +135,7 @@ test('computePilotLevel advances smoothly and grants multiplier bonus', () => {
 
 test('landscape rotation helpers detect portrait mobile and remap coordinates cleanly', () => {
   assert.equal(shouldUseLandscapeViewportRotation(390, 844, true), true);
-  assert.equal(shouldUseLandscapeViewportRotation(390, 844, false), true);
+  assert.equal(shouldUseLandscapeViewportRotation(390, 844, false), false);
   assert.equal(shouldUseLandscapeViewportRotation(844, 390, true), false);
   assert.equal(shouldUseLandscapeViewportRotation(1440, 900, false), false);
 
@@ -142,6 +143,20 @@ test('landscape rotation helpers detect portrait mobile and remap coordinates cl
   assert.deepEqual(mapPointerDeltaForRotation(10, 25, true), { dx: 25, dy: -10 });
 
   assert.deepEqual(mapLocalOffsetForRotation(120, 240, 100, 200, true), { x: 40, y: -20 });
+});
+
+test('landscape fits phones, tablets and narrow desktop windows without clipping', () => {
+  for (const [w,h] of [[390,844],[844,390],[568,320],[1024,1366],[800,800],[1440,900],[360,740]]) {
+    for(const touch of [true,false]) {
+      const s = landscapeStage(w,h,touch);
+      assert.equal(s.rotated, touch && h > w);
+      assert.ok(s.width > s.height && s.width >= 640 && s.height >= 320);
+      assert.ok((s.rotated ? s.height : s.width)*s.scale <= w+.001);
+      assert.ok((s.rotated ? s.width : s.height)*s.scale <= h+.001);
+    }
+  }
+  assert.deepEqual(landscapeStage(390,844,true), {width:844,height:390,rotated:true,scale:1});
+  assert.deepEqual(landscapeStage(1440,900,false), {width:1440,height:900,rotated:false,scale:1});
 });
 
 test('tunnel collision, emergency portal rescue, and daily reset countdown work accurately', () => {

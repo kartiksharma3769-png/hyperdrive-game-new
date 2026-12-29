@@ -174,7 +174,7 @@ export const ShipsCustomizeView: React.FC<ShipsCustomizeViewProps> = ({
           }`}
         >
           {/* LEFT PANEL: SHIPS 2-COL GRID */}
-          <div className="relative pointer-events-auto bg-[#18213d]/88 border-2 border-[#475b91] rounded-2xl p-2 sm:p-2.5 flex flex-col max-h-[68vh] shadow-2xl">
+          <div className="relative pointer-events-auto bg-[#18213d]/88 border-2 border-[#475b91] rounded-2xl p-2 sm:p-2.5 flex flex-col max-h-[68cqh] shadow-2xl">
             <button
               type="button"
               onClick={onCloseToLobby}
@@ -360,7 +360,7 @@ export const ShipsCustomizeView: React.FC<ShipsCustomizeViewProps> = ({
           {/* RIGHT PANEL: PER-SHIP LEVEL UPGRADES */}
           <div
             className={`pointer-events-auto bg-[#18213d]/88 border-2 border-[#475b91] rounded-2xl p-2 sm:p-2.5 flex flex-col shadow-2xl ${
-              compactLandscape ? 'max-h-[60vh]' : 'max-h-[68vh]'
+              compactLandscape ? 'max-h-[60cqh]' : 'max-h-[68cqh]'
             }`}
           >
             <div className="bg-[#111830] border border-[#3e5288] rounded-xl py-1 px-3 text-center mb-1.5 sm:mb-2 flex items-center justify-between">
@@ -467,7 +467,7 @@ export const ShipsCustomizeView: React.FC<ShipsCustomizeViewProps> = ({
         }`}
       >
         {/* LEFT PANEL: EITHER 6 CATEGORY MENU OR SELECTED CATEGORY GRID */}
-        <div className="relative pointer-events-auto bg-[#18213d]/90 border-2 border-[#475b91] rounded-2xl p-2.5 sm:p-3 flex flex-col max-h-[70vh] shadow-2xl">
+        <div className="relative pointer-events-auto bg-[#18213d]/90 border-2 border-[#475b91] rounded-2xl p-2.5 sm:p-3 flex flex-col max-h-[70cqh] shadow-2xl">
           <button
             type="button"
             onClick={() => {
