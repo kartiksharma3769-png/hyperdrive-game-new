@@ -1,3 +1,4 @@
+import { advancedLabels, type Effect } from '../game/graphics';
 import React, { useState } from 'react';
 import {
   ChevronDown,
@@ -24,6 +25,7 @@ interface SettingsModalProps {
   onChangeSfxVolume: (vol: number) => void;
   onCycleCamera: (dir: -1 | 1) => void;
   onCycleQuality: (dir: -1 | 1) => void;
+  onEffect: (key: Effect) => void;
   onToggleBloom: () => void;
   onCycleRenderScale: (dir: -1 | 1) => void;
   onCycleFpsLimit: (dir: -1 | 1) => void;
@@ -89,6 +91,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onChangeSfxVolume,
   onCycleCamera,
   onCycleQuality,
+  onEffect,
   onToggleBloom,
   onCycleRenderScale,
   onCycleFpsLimit,
@@ -234,6 +237,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onPrev={onToggleBloom}
                   onNext={onToggleBloom}
                 />
+                <div className="text-xs text-sky-200">
+                  High / Ultra effects · render scale adjusts to frame time
+                </div>
+                {(Object.keys(advancedLabels) as Effect[]).map((key) => {
+                  const allowed =
+                    (quality === 'HIGH' || quality === 'ULTRA') &&
+                    (key !== 'cascades' || profile.shadowsEnabled);
+                  return (
+                    <button
+                      type="button"
+                      key={key}
+                      disabled={!allowed}
+                      aria-pressed={allowed && profile.effects?.[key] !== false}
+                      onClick={() => onEffect(key)}
+                      className="w-full flex items-center justify-between min-h-9 text-sm text-white disabled:text-slate-400"
+                    >
+                      {advancedLabels[key]}
+                      <span className="text-cyan-200">
+                        {!allowed ? 'Inactive' : profile.effects?.[key] === false ? 'Off' : 'On'}
+                      </span>
+                    </button>
+                  );
+                })}
                 <SelectorRow
                   label="Render Scale"
                   value={`${profile.renderScale}%`}
@@ -387,8 +413,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </button>
                   {privacyOpen && (
                     <p className="text-[11px] text-slate-400 leading-relaxed mt-1">
-                      Ships, unlocks, scores, and settings are stored by default in local
-                      storage. Optional Pilot Vault snapshots are uploaded on request and can be deleted with the backup key. Local resets do not delete server copies.
+                      Ships, unlocks, scores, and settings are stored by default in local storage.
+                      Optional Pilot Vault snapshots are uploaded on request and can be deleted with
+                      the backup key. Local resets do not delete server copies.
                     </p>
                   )}
                 </div>

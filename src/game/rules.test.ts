@@ -236,7 +236,7 @@ test('store, packs, options helpers work accurately', () => {
   assert.equal(toRomanNumeral(1), 'I');
   assert.equal(toRomanNumeral(4), 'IV');
   assert.equal(toRomanNumeral(9), 'IX');
-  assert.equal(formatQualityLabel('MOBILE_HIGH'), 'Mobile High');
+  assert.equal(formatQualityLabel('MOBILE_HIGH'), 'Medium');
   assert.match(getOfferCountdownLabel(Date.UTC(2026, 11, 19, 2, 0, 0)), /^\d+ day(s)? \d+ hour(s)?$/);
 });
 

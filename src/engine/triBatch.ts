@@ -46,27 +46,32 @@ export class TriBatch {
   private readonly layers = [this.core, this.rim, this.halo];
   constructor() {
     for (const layer of this.layers) {
+      layer.layers.enable(1);
       layer.frustumCulled = false;
       layer.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       layer.count = 0;
       this.root.add(layer);
     }
   }
-  update(items: ReadonlyArray<{ group: THREE.Group; spinNode?: THREE.Object3D }>) {
-    let n = 0;
+  update(
+    items: ReadonlyArray<{ group: THREE.Group; spinNode?: THREE.Object3D }>,
+    range = Infinity,
+  ) {
+    let n = 0,
+      near = 0;
     for (const { group, spinNode } of items) {
       if (!spinNode || !group.visible) continue;
       const { x, y, z } = group.position;
       this.transform.makeRotationY(spinNode.rotation.y).setPosition(x, y + spinNode.position.y, z);
       this.core.setMatrixAt(n, this.transform);
-      this.rim.setMatrixAt(n, this.transform);
+      if (z >= -range) this.rim.setMatrixAt(near++, this.transform);
       this.transform.makeTranslation(x, y + spinNode.position.y, z - 0.05);
       this.halo.setMatrixAt(n, this.transform);
       n++;
     }
     this.root.visible = n > 0;
     for (const layer of this.layers) {
-      layer.count = n;
+      layer.count = layer === this.rim ? near : n;
       if (n) layer.instanceMatrix.needsUpdate = true;
     }
   }

@@ -1,3 +1,4 @@
+import {effectsDefaults} from './graphics';
 import type { GameMode } from '../types/game';
 
 /**
@@ -491,6 +492,7 @@ export function getFlightLoadingTip(seed: number): string {
 }
 
 export const DEFAULT_ADVANCED_OPTIONS = {
+  effects: effectsDefaults,
   bloomEnabled: true,
   renderScale: 100 as 50 | 75 | 100,
   fpsLimit: 60 as 30 | 60 | 0,
@@ -558,7 +560,7 @@ export function toRomanNumeral(num: number): string {
 
 export function formatQualityLabel(q: string): string {
   if (q === 'LOW') return 'Low';
-  if (q === 'MOBILE_HIGH') return 'Mobile High';
+  if (q === 'MOBILE_HIGH') return 'Medium';
   if (q === 'HIGH') return 'High';
   return 'Ultra';
 }

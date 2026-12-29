@@ -1,3 +1,4 @@
+import { effectsDefaults } from './game/graphics';
 import { dailyRecord } from './game/progression';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
@@ -1521,6 +1522,7 @@ export default function App() {
         onChangeSfxVolume={handleChangeSfxVolume}
         onCycleCamera={handleCycleCamera}
         onCycleQuality={handleCycleQuality}
+        onEffect={key=>commitProfile(prev=>({...prev,effects:{...effectsDefaults,...prev.effects,[key]:prev.effects?.[key]===false}}))}
         onToggleBloom={() => commitProfile((prev) => ({ ...prev, bloomEnabled: !prev.bloomEnabled }))}
         onCycleRenderScale={handleCycleRenderScale}
         onCycleFpsLimit={handleCycleFpsLimit}

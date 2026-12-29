@@ -1,3 +1,4 @@
+import { parallaxGLSL } from './surfaceDetail';
 import * as THREE from 'three';
 import { createSeededRng } from '../game/rules';
 import type { MapId, QualityPreset } from '../types/game';
@@ -182,20 +183,95 @@ export class FlightWorld {
     }),
   );
 
+  readonly relief = {
+    mesaMap: { value: null as THREE.Texture | null },
+    mesaSteps: { value: 0 },
+    rocky: { value: 0 },
+  };
+  private readonly leaves = new THREE.InstancedMesh(
+    new THREE.BufferGeometry(),
+    new THREE.MeshLambertMaterial({ color: 0x7a933a, side: THREE.DoubleSide }),
+    360,
+  );
+  readonly leafSun = { value: new THREE.Vector3() };
+  private travel = { value: 0 };
+
   constructor() {
-    this.material.onBeforeCompile = (shader) => {
+    // One instanced draw for wind-bent rosettes outside the playable corridor.
+    const blade = this.leaves.geometry;
+    blade.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(
+        [0, 0, 0, -0.23, 0.85, 0.31, 0, 1, 0.4, 0.23, 0.85, 0.31, 0, 1.38, 1.42],
+        3,
+      ),
+    );
+    blade.setIndex([0, 1, 2, 0, 2, 3, 1, 4, 2, 2, 4, 3]);
+    blade.computeVertexNormals();
+    const rng = createSeededRng('steppe-grass'),
+      stem = new THREE.Object3D();
+    for (let i = 0; i < 36; i++) {
+      stem.position.set((i % 2 ? 1 : -1) * (43 + 21 * rng()), -0.08, -i * 8);
+      for (let j = 0; j < 10; j++) {
+        stem.rotation.y = j * 2.4;
+        stem.scale.setScalar(1.1 + 1.45 * rng());
+        stem.updateMatrix();
+        this.leaves.setMatrixAt(i * 10 + j, stem.matrix);
+      }
+    }
+    this.leaves.frustumCulled = false;
+    this.leaves.material.onBeforeCompile = (shader) => {
+      shader.uniforms.travel = this.travel;
+      shader.uniforms.leafSun = this.leafSun;
       shader.vertexShader =
-        'varying vec2 facade;\n' +
+        'uniform float travel;\n' +
         shader.vertexShader.replace(
           '#include <begin_vertex>',
-          '#include <begin_vertex>\nfacade=uv;',
+          `
+        #include <begin_vertex>
+        float z=instanceMatrix[3].z;
+        transformed.z+=mod(z+travel+264.,288.)-264.-z;
+        transformed.x+=.095*position.y*sin(travel*.15+z);
+      `,
         );
       shader.fragmentShader =
-        'varying vec2 facade;\n' +
+        'uniform vec3 leafSun;\n' +
+        shader.fragmentShader.replace(
+          '#include <opaque_fragment>',
+          `
+        vec3 incoming=normalize(mat3(viewMatrix)*leafSun);
+        float through=max(0.,dot(-normal,incoming));
+        outgoingLight+=vec3(.62,.61,.075)*through*(.22+.78*pow(max(0.,dot(-incoming,normalize(vViewPosition))),4.));
+        #include <opaque_fragment>
+      `,
+        );
+    };
+    this.leaves.visible = false;
+    this.material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, this.relief);
+      shader.vertexShader =
+        'varying vec2 facade; varying vec3 cliff, cliffEye;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          '#include <begin_vertex>\nfacade=uv; cliff=position; cliffEye=cameraPosition-(modelMatrix*vec4(position,1.)).xyz;',
+        );
+      shader.fragmentShader =
+        parallaxGLSL +
+        'uniform sampler2D mesaMap; uniform int mesaSteps; uniform float rocky;\n' +
+        'varying vec2 facade; varying vec3 cliff, cliffEye;\n' +
         shader.fragmentShader.replace(
           '#include <color_fragment>',
           `
         #include <color_fragment>
+        if(rocky>.5){
+          float fade=1.-smoothstep(105.,205.,length(cliffEye));
+          vec2 coords=vec2(cliff.x+cliff.z,cliff.y*2.)*.073;
+          vec2 slope=vec2(cliffEye.x+cliffEye.z,cliffEye.y)/max(12.,length(cliffEye.xz));
+          vec2 rockUV=reliefUV(mesaMap,coords,slope,mesaSteps,.085*fade);
+          vec3 strata=texture2D(mesaMap,rockUV).rgb;
+          float erosion=.85+.15*sin(rockUV.y*41.+strata.b*7.);
+          diffuseColor.rgb*=mix(1.,strata.r*(.62+strata.b)*erosion,fade);
+        }
         if(facade.y>.02 && facade.y<.98) {
           vec2 cells=facade*vec2(9.,36.);
           vec2 windowUv=fract(cells);
@@ -221,7 +297,7 @@ export class FlightWorld {
       new THREE.BufferAttribute(new Float32Array(48 * 6), 3).setUsage(THREE.DynamicDrawUsage),
     );
     this.streaks.frustumCulled = false;
-    this.root.add(this.strip, this.repeat, this.weather, this.streaks);
+    this.root.add(this.strip, this.repeat, this.weather, this.streaks, this.leaves);
     this.reset();
   }
   reset() {
@@ -252,6 +328,10 @@ export class FlightWorld {
     this.root.visible = true;
     this.root.position.x = x;
     this.distance = (this.distance + dz) % (span * 100);
+    this.relief.rocky.value = +(id === 'AMBER_DUNES' || id === 'OBSIDIAN_RIDGE');
+    this.travel.value = (this.travel.value + dz) % 288;
+    this.leaves.visible = id === 'SOLAR_VALLEY' && q !== 'LOW';
+    this.leaves.scale.y = Math.max(0.001, reveal);
     this.strip.scale.y = this.repeat.scale.y = Math.max(0.001, reveal);
     this.strip.position.x = this.repeat.position.x = -14 * Math.sin(x / 44);
     this.strip.position.z = (this.distance * 0.5) % span;
@@ -290,6 +370,9 @@ export class FlightWorld {
   }
   dispose() {
     this.strip.geometry.dispose();
+    this.leaves.dispose();
+    this.leaves.material.dispose();
+    this.leaves.geometry.dispose();
     this.material.dispose();
     this.weather.geometry.dispose();
     this.weather.material.dispose();

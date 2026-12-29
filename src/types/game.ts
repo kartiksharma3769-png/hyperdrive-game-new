@@ -234,6 +234,7 @@ export interface PlayerProfile {
   showFps: boolean;
   cameraMode?: CameraMode;
   qualityPreset?: QualityPreset;
+  effects?: Record<import('../game/graphics').Effect,boolean>;
 }
 
 export interface AchievementSpec {

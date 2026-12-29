@@ -1,3 +1,4 @@
+import { attachDetail, makeDetail, type Detail } from './surfaceDetail';
 import * as THREE from 'three';
 import { DECALS_CATALOG, LIVERIES_CATALOG, TRAILS_CATALOG } from '../data/catalogs';
 import type { DecalId, LiveryId, ShipId, TrailId } from '../types/game';
@@ -21,6 +22,8 @@ export interface ShipMaterialSet {
   trailPrimaryMat: THREE.MeshBasicMaterial;
   trailSecondaryMat: THREE.MeshBasicMaterial;
   hullPanelTex: THREE.CanvasTexture;
+  paint: Detail;
+  probe: ReturnType<typeof createProbeUniforms>;
 }
 
 export function createHullBumpTexture(maxAnisotropy: number): THREE.CanvasTexture {
@@ -246,6 +249,57 @@ export function createDecalTexture(decalId: DecalId): THREE.CanvasTexture | null
   return tex;
 }
 
+function createProbeUniforms() {
+  return {
+    hullProbe: { value: null as THREE.CubeTexture | null },
+    probeWeight: { value: 0 },
+    rimColor: { value: new THREE.Color(0x82eaff) },
+    flakeStrength: { value: 0 },
+  };
+}
+
+function coat(mat: THREE.MeshStandardMaterial, probe: ShipMaterialSet['probe'], core = false) {
+  mat.customProgramCacheKey = () => (core ? 'solar-core-1' : 'aero-coat-1');
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, probe);
+    shader.fragmentShader =
+      `
+      uniform samplerCube hullProbe;
+      uniform float probeWeight,flakeStrength;
+      uniform vec3 rimColor;
+    ` +
+      shader.fragmentShader
+        .replace(
+          '#include <clearcoat_normal_fragment_maps>',
+          `
+      #include <clearcoat_normal_fragment_maps>
+      #if defined(USE_CLEARCOAT) && defined(USE_ROUGHNESSMAP)
+        if(flakeStrength>0.){
+          vec3 flake=texture2D(roughnessMap,vRoughnessMapUv*4.).arb-.5;
+          clearcoatNormal=normalize(clearcoatNormal+flakeStrength*flake*vec3(.22,.18,.1));
+        }
+      #endif
+    `,
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `
+      vec3 eye=normalize(vViewPosition);
+      float facing=saturate(dot(normal,eye));
+      float rim=pow(1.-facing,3.);
+      outgoingLight+=rimColor*rim*.66;
+      if(probeWeight>0.){
+        vec3 reflected=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
+        vec3 envSample=textureCube(hullProbe,reflected).rgb;
+        outgoingLight=mix(outgoingLight,envSample,probeWeight*(.14+.46*rim)*(1.-roughnessFactor));
+      }
+      ${core ? 'float wrap=pow(saturate(dot(-normal,normalize(vec3(.2,.5,-1.)))+.3),3.); outgoingLight+=vec3(1.,.075,.012)*(.32*wrap+.52*rim);' : ''}
+      #include <opaque_fragment>
+    `,
+        );
+  };
+}
+
 export function createShipMaterialSet(
   liveryId: LiveryId,
   trailId: TrailId,
@@ -288,7 +342,7 @@ export function createShipMaterialSet(
     emissiveIntensity: 0.2,
     metalness: 0.25,
     roughness: 0.06,
-    transmission: isSoftwareGl ? 0 : 0.45,
+    transmission: 0, // The live probe supplies the canopy reflection without another scene pass.
     transparent: true,
     opacity: isSoftwareGl ? 0.78 : 0.9,
     clearcoat: 1.0,
@@ -313,7 +367,18 @@ export function createShipMaterialSet(
     opacity: 0.44,
   });
 
+  const paint = makeDetail('paint');
+  const probe = createProbeUniforms();
+  for (const mat of [hullPrimaryMat, hullSecondaryMat, solarCellMat]) {
+    attachDetail(mat, paint, 0.24);
+    coat(mat, probe);
+  }
+  hullPrimaryMat.clearcoatNormalMap = paint.normal;
+  hullPrimaryMat.clearcoatNormalScale.setScalar(0.16);
+  coat(canopyGlassMat, probe);
   const materials: ShipMaterialSet = {
+    paint,
+    probe,
     hullPrimaryMat,
     hullSecondaryMat,
     solarCellMat,
@@ -423,7 +488,12 @@ function createCanopyGeometry(length = 1.5, width = 0.52, height = 0.28): THREE.
   return geo;
 }
 
-function createTailFinGeometry(height: number, baseChord: number, tipSweep: number, tipChord: number): THREE.ExtrudeGeometry {
+function createTailFinGeometry(
+  height: number,
+  baseChord: number,
+  tipSweep: number,
+  tipChord: number,
+): THREE.ExtrudeGeometry {
   const shape = new THREE.Shape();
   shape.moveTo(0, 0);
   shape.lineTo(baseChord, 0);
@@ -452,7 +522,8 @@ function addSolarTrail(
   parts: ShipParts,
   trailId: TrailId,
 ): void {
-  const ribbonMat = parts.wingTrails.length % 2 === 0 ? materials.trailPrimaryMat : materials.trailSecondaryMat;
+  const ribbonMat =
+    parts.wingTrails.length % 2 === 0 ? materials.trailPrimaryMat : materials.trailSecondaryMat;
   if (trailId === 'SPIKE') {
     const spikeGeo = new THREE.ConeGeometry(0.085, 2.7, 4);
     spikeGeo.rotateX(Math.PI / 2);
@@ -549,6 +620,7 @@ function addThrusterCluster(
     plume.rotation.x = Math.PI / 2;
     plume.position.set(x, y, z + 0.24 * scale);
     root.add(plume);
+    plume.layers.enable(1);
     parts.plumes.push(plume);
 
     const coreMat = new THREE.MeshBasicMaterial({
@@ -563,6 +635,7 @@ function addThrusterCluster(
     const innerCore = new THREE.Mesh(coreGeo, coreMat);
     innerCore.rotation.x = Math.PI / 2;
     innerCore.position.set(x, y, z + 0.24 * scale);
+    innerCore.layers.enable(1);
     root.add(innerCore);
   });
 }
@@ -620,10 +693,7 @@ function buildFuselageAndExhaust(
   spineRidge.position.set(0, 0.3, 0.78);
   root.add(spineRidge);
 
-  const spineGlow = new THREE.Mesh(
-    new THREE.BoxGeometry(0.06, 0.04, 1.62),
-    materials.hullTrimMat,
-  );
+  const spineGlow = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 1.62), materials.hullTrimMat);
   spineGlow.position.set(0, 0.38, 0.76);
   root.add(spineGlow);
 
@@ -653,10 +723,7 @@ function buildFuselageAndExhaust(
     intake.castShadow = true;
     root.add(intake);
 
-    const lip = new THREE.Mesh(
-      new THREE.BoxGeometry(0.22, 0.11, 0.04),
-      materials.hullTrimMat,
-    );
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.11, 0.04), materials.hullTrimMat);
     lip.position.set(dir * 0.59 * wScale, 0.15, -0.28);
     root.add(lip);
   });
@@ -701,6 +768,8 @@ export function buildPlayerHoverJet(
       clearcoat: 1.0,
       clearcoatRoughness: 0.06,
     });
+    attachDetail(orbMat, materials.paint, 0.15);
+    coat(orbMat, materials.probe, true);
     orbMat.userData.disposable = true;
     const ball = new THREE.Mesh(new THREE.SphereGeometry(1.06, 28, 22), orbMat);
     ball.position.set(0, 0.78, 0);
@@ -724,12 +793,15 @@ export function buildPlayerHoverJet(
     // Side magnetic stabilizer winglets + vertical optic fins
     ([-1, 1] as const).forEach((dir) => {
       const fin = new THREE.Mesh(
-        createExtrudedWing([
-          [0, -0.35],
-          [0.72, 0.12],
-          [0.64, 0.56],
-          [0, 0.42],
-        ], 0.06),
+        createExtrudedWing(
+          [
+            [0, -0.35],
+            [0.72, 0.12],
+            [0.64, 0.56],
+            [0, 0.42],
+          ],
+          0.06,
+        ),
         materials.hullSecondaryMat,
       );
       if (dir === -1) fin.scale.x = -1;
@@ -800,18 +872,23 @@ export function buildPlayerHoverJet(
           metalness: 0.52,
           roughness: 0.2,
         });
+        attachDetail(featherMat, materials.paint, 0.16);
+        coat(featherMat, materials.probe);
         featherMat.userData.disposable = true;
 
         const span = 2.68 - idx * 0.3;
         const rootChord = 1.65 - idx * 0.14;
         const sweep = 0.72 + idx * 0.26;
         const feather = new THREE.Mesh(
-          createExtrudedWing([
-            [0, 0],
-            [span, sweep],
-            [span * 0.94, sweep + 0.34],
-            [0, rootChord],
-          ], 0.055),
+          createExtrudedWing(
+            [
+              [0, 0],
+              [span, sweep],
+              [span * 0.94, sweep + 0.34],
+              [0, rootChord],
+            ],
+            0.055,
+          ),
           featherMat,
         );
         if (dir === -1) feather.scale.x = -1;
@@ -845,10 +922,7 @@ export function buildPlayerHoverJet(
     shipMeshGroup.add(dorsalCrest);
 
     ([-1, 1] as const).forEach((dir) => {
-      const tailFeather = new THREE.Mesh(
-        createDeltaWingGeometry(0.82, 0.38, 0.48, 0.16),
-        tailMatB,
-      );
+      const tailFeather = new THREE.Mesh(createDeltaWingGeometry(0.82, 0.38, 0.48, 0.16), tailMatB);
       if (dir === -1) tailFeather.scale.x = -1;
       tailFeather.position.set(dir * 0.58, 0.16, 1.48);
       tailFeather.rotation.z = dir * 0.22;
@@ -904,14 +978,17 @@ export function buildPlayerHoverJet(
       pivot.position.set(dir * 0.34, 0.14, 0.32);
 
       const wing = new THREE.Mesh(
-        createExtrudedWing([
-          [0, -0.45],
-          [1.2, -0.82],
-          [2.38, -1.18],
-          [2.26, -0.35],
-          [1.15, 0.42],
-          [0, 1.05],
-        ], 0.075),
+        createExtrudedWing(
+          [
+            [0, -0.45],
+            [1.2, -0.82],
+            [2.38, -1.18],
+            [2.26, -0.35],
+            [1.15, 0.42],
+            [0, 1.05],
+          ],
+          0.075,
+        ),
         materials.hullPrimaryMat,
       );
       if (dir === -1) wing.scale.x = -1;
@@ -1011,22 +1088,22 @@ export function buildPlayerHoverJet(
 
       // Wide armored outer wing + recessed solar capacitor bay
       const wing = new THREE.Mesh(
-        createExtrudedWing([
-          [0, -0.35],
-          [2.42, 0.62],
-          [2.32, 1.48],
-          [0, 1.65],
-        ], 0.11),
+        createExtrudedWing(
+          [
+            [0, -0.35],
+            [2.42, 0.62],
+            [2.32, 1.48],
+            [0, 1.65],
+          ],
+          0.11,
+        ),
         materials.hullPrimaryMat,
       );
       if (dir === -1) wing.scale.x = -1;
       wing.position.set(dir * 0.36, 0.14, -0.15);
       wing.castShadow = true;
 
-      const solar = new THREE.Mesh(
-        new THREE.BoxGeometry(1.42, 0.03, 0.78),
-        materials.solarCellMat,
-      );
+      const solar = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.03, 0.78), materials.solarCellMat);
       solar.position.set(dir * 1.75, 0.22, 0.85);
       solar.rotation.y = -dir * 0.26;
 
@@ -1158,14 +1235,17 @@ export function buildPlayerHoverJet(
       pivot.position.set(dir * 0.3, 0.16, -0.45);
 
       const wing = new THREE.Mesh(
-        createExtrudedWing([
-          [0, 0],
-          [1.45, 0.42],
-          [2.72, 1.28],
-          [2.54, 1.66],
-          [1.25, 1.24],
-          [0, 1.72],
-        ], 0.085),
+        createExtrudedWing(
+          [
+            [0, 0],
+            [1.45, 0.42],
+            [2.72, 1.28],
+            [2.54, 1.66],
+            [1.25, 1.24],
+            [0, 1.72],
+          ],
+          0.085,
+        ),
         materials.hullPrimaryMat,
       );
       if (dir === -1) wing.scale.x = -1;
@@ -1266,12 +1346,15 @@ export function buildPlayerHoverJet(
       pivot.position.set(dir * 0.26, 0.14, -0.46);
 
       const wing = new THREE.Mesh(
-        createExtrudedWing([
-          [0, 0],
-          [2.32, 1.38],
-          [2.26, 1.98],
-          [0, 2.02],
-        ], 0.088),
+        createExtrudedWing(
+          [
+            [0, 0],
+            [2.32, 1.38],
+            [2.26, 1.98],
+            [0, 2.02],
+          ],
+          0.088,
+        ),
         materials.hullPrimaryMat,
       );
       if (dir === -1) wing.scale.x = -1;

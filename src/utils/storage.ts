@@ -1,3 +1,4 @@
+import { effectsDefaults, type Effect } from '../game/graphics';
 import { SHIPS_CATALOG, DEFAULT_SHIP_UPGRADES, createContract } from '../data/catalogs';
 import { getDailySeedKey } from '../game/rules';
 import type { PlayerProfile } from '../types/game';
@@ -80,7 +81,11 @@ export function createDefaultProfile(): PlayerProfile {
     portalPreview: true,
     showFps: false,
     cameraMode: 'CHASE',
-    qualityPreset: 'ULTRA',
+    effects: { ...effectsDefaults },
+    qualityPreset:
+      typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches
+        ? 'MOBILE_HIGH'
+        : 'HIGH',
   };
 }
 
@@ -196,7 +201,7 @@ export function decodeProfile(raw: string): PlayerProfile {
     merged.qualityPreset !== 'HIGH' &&
     merged.qualityPreset !== 'ULTRA'
   ) {
-    merged.qualityPreset = 'ULTRA';
+    merged.qualityPreset = base.qualityPreset;
   }
   if (typeof merged.isPremium !== 'boolean') merged.isPremium = false;
   if (typeof merged.starterPackClaimed !== 'boolean') merged.starterPackClaimed = false;
@@ -214,6 +219,10 @@ export function decodeProfile(raw: string): PlayerProfile {
   if (merged.dailyBestDate !== todayKey) {
     merged.dailyBestDate = todayKey;
     merged.dailyBestScore = 0;
+  }
+  merged.effects = { ...effectsDefaults };
+  for (const k of Object.keys(effectsDefaults) as Effect[]) {
+    if (parsed.effects?.[k] === false) merged.effects[k] = false;
   }
   return merged;
 }

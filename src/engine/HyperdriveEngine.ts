@@ -1,3 +1,6 @@
+import { Cinematic } from './cinematic';
+import { SunRig } from './lighting';
+import { FrameBudget, graphicsBudget, type GraphicsBudget } from '../game/graphics';
 import { TriBatch } from './triBatch';
 import { FlightWorld, landscapes } from './flightWorld';
 import { softDisc, panelMap, orbitalSky, lightFacades, lightSurface } from './artDirection';
@@ -220,6 +223,13 @@ export class HyperdriveEngine {
   private sceneryRandom = createSeededRng('flight');
   private readonly blockTransforms = new WeakMap<THREE.Group, THREE.Matrix4[]>();
   private readonly instanceTransform = new THREE.Matrix4();
+  private readonly cinematic = new Cinematic();
+  private readonly sunRig: SunRig;
+  private budget!: GraphicsBudget;
+  private pacing = new FrameBudget();
+  private baseRatio = 1;
+  private lastModel?: ShipParts;
+  private distant!: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshLambertMaterial>;
   private blocks!: THREE.InstancedMesh;
   private introContrails: THREE.Mesh[] = [];
   private contrailTex: THREE.CanvasTexture | null = null;
@@ -236,7 +246,7 @@ export class HyperdriveEngine {
     color: 0x2c3444,
     map: panelMap('tower'),
     metalness: 0.04,
-    roughness: 0.90,
+    roughness: 0.9,
     flatShading: true,
   });
   private readonly obstacleAccentMat = new THREE.MeshBasicMaterial({ color: 0xff9e00 });
@@ -297,7 +307,10 @@ export class HyperdriveEngine {
     const g = new THREE.BufferGeometry();
     g.setAttribute(
       'position',
-      new THREE.BufferAttribute(new Float32Array([-0.55, -0.38, 0, 0.55, -0.38, 0, 0.06, 0.72, 0]), 3),
+      new THREE.BufferAttribute(
+        new Float32Array([-0.55, -0.38, 0, 0.55, -0.38, 0, 0.06, 0.72, 0]),
+        3,
+      ),
     );
     g.computeVertexNormals();
     return g;
@@ -445,9 +458,10 @@ export class HyperdriveEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
-    // All obstacles use ultra-crisp fast planar ground shadows; skip expensive double-pass shadow map
-    this.renderer.shadowMap.enabled = false;
+    this.renderer.setPixelRatio(
+      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5),
+    );
+    // SunRig owns depth targets and schedules cascade updates separately.
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -459,6 +473,7 @@ export class HyperdriveEngine {
       const roomEnv = new RoomEnvironment();
       this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
       this.scene.environment = this.envRenderTarget.texture;
+      this.scene.environmentIntensity = 0.56;
       roomEnv.dispose();
       pmrem.dispose();
     } catch {
@@ -471,17 +486,6 @@ export class HyperdriveEngine {
 
     this.sunLight = new THREE.DirectionalLight(0xfff1d0, 1.85);
     this.sunLight.position.set(16, 48, -180);
-    this.sunLight.castShadow = false;
-    this.sunLight.shadow.mapSize.width = 1024;
-    this.sunLight.shadow.mapSize.height = 1024;
-    this.sunLight.shadow.camera.near = 1;
-    this.sunLight.shadow.camera.far = 260;
-    const d = 55;
-    this.sunLight.shadow.camera.left = -d;
-    this.sunLight.shadow.camera.right = d;
-    this.sunLight.shadow.camera.top = d;
-    this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0006;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
@@ -528,6 +532,8 @@ export class HyperdriveEngine {
           col += uSunGlowColor * sunHaze * uSunGlowStrength * (1.0 - smoothstep(0.45, 0.95, h));
           ${orbitalSky}
           gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }
       `,
     });
@@ -609,11 +615,7 @@ export class HyperdriveEngine {
       const ridge = new THREE.Mesh(ridgeGeo, this.mountainMat);
       ridge.scale.set(1 + tier * 0.45, 0.85 + tier * 0.65, 1 + (i % 2) * 0.3);
       ridge.rotation.y = side * (Math.PI * 0.5 + (tier - 1) * 0.14);
-      ridge.position.set(
-        side * (105 + tier * 52),
-        -0.5,
-        -40 - Math.floor(i / 2) * 78,
-      );
+      ridge.position.set(side * (105 + tier * 52), -0.5, -40 - Math.floor(i / 2) * 78);
       this.scene.add(ridge);
       this.mountainRidges.push(ridge);
     }
@@ -634,12 +636,9 @@ export class HyperdriveEngine {
       for (let p = 0; p < puffs; p++) {
         const puffW = 14 + ((i + p) % 3) * 6;
         const puffH = 4.2 + (p % 2) * 2.2;
-        const puff = new THREE.Mesh(
-          new THREE.DodecahedronGeometry(1, 0),
-          this.cloudMat,
-        );
+        const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), this.cloudMat);
         puff.scale.set(puffW, puffH, 9 + (p % 2) * 4);
-        puff.position.set((p - puffs * 0.5) * 11, (p % 2) * 2.1, (p % 3 - 1) * 4);
+        puff.position.set((p - puffs * 0.5) * 11, (p % 2) * 2.1, ((p % 3) - 1) * 4);
         cGroup.add(puff);
       }
       const cX = (i - cloudCount * 0.5) * 26 + ((i % 2) * 9 - 4);
@@ -672,15 +671,18 @@ export class HyperdriveEngine {
       const birdHolder = new THREE.Group();
       const wingGeo = new THREE.BufferGeometry();
       const verts = new Float32Array([
-        0, 0, -0.7, -1.1, 0.15, 0.5, 0, 0.08, 0.1,
-        0, 0, -0.7, 0, 0.08, 0.1, 1.1, 0.15, 0.5,
+        0, 0, -0.7, -1.1, 0.15, 0.5, 0, 0.08, 0.1, 0, 0, -0.7, 0, 0.08, 0.1, 1.1, 0.15, 0.5,
       ]);
       wingGeo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
       wingGeo.computeVertexNormals();
       const birdMesh = new THREE.Mesh(wingGeo, birdMat);
       birdHolder.add(birdMesh);
       const offsetIdx = b - 2;
-      birdHolder.position.set(offsetIdx * 3.4, Math.abs(offsetIdx) * 0.65, Math.abs(offsetIdx) * 2.2);
+      birdHolder.position.set(
+        offsetIdx * 3.4,
+        Math.abs(offsetIdx) * 0.65,
+        Math.abs(offsetIdx) * 2.2,
+      );
       this.birdFlockGroup.add(birdHolder);
       this.birdWings.push(birdMesh);
     }
@@ -755,7 +757,7 @@ export class HyperdriveEngine {
     this.introHouseGroup.visible = false;
     this.scene.add(this.introHouseGroup);
 
-    // One GPU draw for all solid architectural blocks. Moving props retain local colliders.
+    // One GPU draw per architectural LOD. Moving props retain local colliders.
     this.blocks = new THREE.InstancedMesh(this.unitBoxGeo, this.obstacleMat, 256);
     this.blocks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.blocks.frustumCulled = false;
@@ -825,6 +827,31 @@ export class HyperdriveEngine {
       },
     );
 
+    this.sunRig = new SunRig(this.groundMat, this.obstacleMat, this.shipMaterials);
+    this.world.relief.mesaMap.value = this.sunRig.stone.packed;
+    this.distant = new THREE.InstancedMesh(this.unitBoxGeo, new THREE.MeshLambertMaterial(), 256);
+    this.distant.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.distant.frustumCulled = false;
+    this.distant.count = 0;
+    this.scene.add(this.distant);
+    this.mountainRidges.forEach((mesh) => mesh.layers.enable(3));
+    this.cloudClusters.forEach((cluster) =>
+      cluster.group.traverse((node) => node.layers.enable(3)),
+    );
+    // 1 = bloom emitters, 2 = sun occluders, 3 = reflection scenery.
+    this.shieldBubble.layers.enable(1);
+    for (const mesh of [this.blocks, this.distant]) mesh.layers.enable(2);
+    for (const object of [
+      this.world.root,
+      this.blocks,
+      this.distant,
+      this.skyDome,
+      this.sunGroup,
+      this.hemiLight,
+      this.sunLight,
+    ]) {
+      object.traverse((node) => node.layers.enable(3));
+    }
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
     }
@@ -921,6 +948,7 @@ export class HyperdriveEngine {
     }
     while (this.nozzleGlows.length < plumes.length) {
       const flare = new THREE.Sprite(this.nozzleMaterial);
+      flare.layers.enable(1);
       this.nozzleGlows.push(flare);
     }
     for (let i = 0; i < this.nozzleGlows.length; i++) {
@@ -937,7 +965,22 @@ export class HyperdriveEngine {
 
   private renderFrame(): void {
     if (this.contextLost || this.disposed) return;
-    this.triBatch.update(this.collectibles);
+    const lod = this.budget.ultra
+      ? 300
+      : this.budget.rich
+        ? 210
+        : this.quality === 'LOW'
+          ? 85
+          : 130;
+    this.triBatch.update(this.collectibles, lod * 0.72);
+    if (this.lastModel !== this.shipParts) {
+      this.lastModel = this.shipParts;
+      this.shipMeshGroup.traverse((node) => {
+        if (node instanceof THREE.Mesh && node.material.isMeshStandardMaterial)
+          node.layers.enable(2);
+      });
+    }
+    let far = 0;
     this.updateNozzles();
     let count = 0;
     for (const obstacle of this.obstacles) {
@@ -947,13 +990,53 @@ export class HyperdriveEngine {
       obstacle.group.updateMatrix();
       for (const local of blocks) {
         this.instanceTransform.multiplyMatrices(obstacle.group.matrix, local);
-        this.blocks.setMatrixAt(count++, this.instanceTransform);
+        if (obstacle.group.position.z < -lod)
+          this.distant.setMatrixAt(far++, this.instanceTransform);
+        else this.blocks.setMatrixAt(count++, this.instanceTransform);
       }
     }
     this.blocks.count = count;
     this.blocks.visible = count > 0;
     if (count) this.blocks.instanceMatrix.needsUpdate = true;
-    this.renderer.render(this.scene, this.camera);
+    this.distant.count = far;
+    this.distant.visible = far > 0;
+    this.distant.material.color.copy(this.obstacleMat.color);
+    if (far) this.distant.instanceMatrix.needsUpdate = true;
+    const flight = this.mode !== 'MENU' && this.runIntroPhase === 'DONE' && !this.inVoid;
+    const ice =
+      flight &&
+      this.gameMode !== 'APOCALYPSE' &&
+      resolveActiveSector(this.profile.selectedMap, this.distance).map.id === 'CRYO_HORIZON';
+    this.world.relief.mesaSteps.value = this.budget.relief;
+    this.world.leafSun.value.subVectors(this.sunLight.position, this.sunLight.target.position);
+    this.sunRig.render(
+      this.renderer,
+      this.scene,
+      this.camera,
+      this.sunLight,
+      this.playerGroup,
+      this.budget,
+      this.flightTime,
+      ice,
+      flight,
+      this.mode === 'PAUSED',
+    );
+    this.cinematic.render(
+      this.renderer,
+      this.scene,
+      this.camera,
+      this.budget,
+      flight,
+      this.sunGroup,
+      this.sunElevation,
+      this.sunLight.color,
+      this.playerGroup,
+      this.shipParts.plumes,
+      this.flightTime,
+      this.speed,
+      this.boostTimer > 0 || this.keys.nitro || this.nitroLatched,
+      this.crashElapsed,
+    );
   }
 
   private tick = (now: number): void => {
@@ -964,11 +1047,20 @@ export class HyperdriveEngine {
         this.scheduleNextFrame();
         return;
       }
-      this.lastPacedRenderTime = now;
+      // Keep fractional frame credit on 90/144 Hz displays, but discard long stalls.
+      const late = now - this.lastPacedRenderTime - minFrameMs;
+      this.lastPacedRenderTime = minFrameMs > 0 && Math.abs(late) < minFrameMs ? now - late : now;
     }
     const previousTime = this.lastTime;
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
+    if (
+      !this.isSoftwareGl &&
+      this.mode === 'PLAYING' &&
+      this.pacing.step(now - previousTime, Number(this.profile.fpsLimit))
+    ) {
+      this.renderer.setPixelRatio(this.baseRatio * this.pacing.scale);
+    }
     const instantFps = 1000 / Math.max(1, now - previousTime);
     this.fpsSmoothed = this.fpsSmoothed * 0.9 + Math.min(120, instantFps) * 0.1;
 
@@ -977,7 +1069,8 @@ export class HyperdriveEngine {
     if (this.mode === 'MENU') {
       this.updateParticles(dt);
       const isPortrait = this.camera.aspect < 1;
-      const isCompactLandscape = !isPortrait && (this.container.clientHeight || window.innerHeight) <= 520;
+      const isCompactLandscape =
+        !isPortrait && (this.container.clientHeight || window.innerHeight) <= 520;
       const elapsedSec = now * 0.001;
 
       if (this.menuView === 'SPLASH') {
@@ -1132,9 +1225,7 @@ export class HyperdriveEngine {
     ) {
       this.updateParticles(dt);
       const isCrashing =
-        this.mode === 'REVIVE_PROMPT' ||
-        this.mode === 'GAMEOVER' ||
-        this.pendingEndMode !== 'NONE';
+        this.mode === 'REVIVE_PROMPT' || this.mode === 'GAMEOVER' || this.pendingEndMode !== 'NONE';
       if (isCrashing) {
         this.crashElapsed += dt;
         if (this.pendingEndMode !== 'NONE') {
@@ -1161,7 +1252,12 @@ export class HyperdriveEngine {
           THREE.MathUtils.damp(this.camera.position.x, crashPose.camX, 3.2, dt) + shakeX;
         this.camera.position.y =
           THREE.MathUtils.damp(this.camera.position.y, crashPose.camY, 3.2, dt) + shakeY;
-        this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, crashPose.camZ, 3.2, dt);
+        this.camera.position.z = THREE.MathUtils.damp(
+          this.camera.position.z,
+          crashPose.camZ,
+          3.2,
+          dt,
+        );
         this.camLookX = THREE.MathUtils.damp(this.camLookX, crashPose.lookAtX, 3.5, dt);
         this.camLookY = THREE.MathUtils.damp(this.camLookY, crashPose.lookAtY, 3.5, dt);
         this.camLookZ = THREE.MathUtils.damp(this.camLookZ, crashPose.lookAtZ, 3.5, dt);
@@ -1205,7 +1301,13 @@ export class HyperdriveEngine {
       const isPortrait = this.camera.aspect < 1;
 
       if (intro.phase === 'TITLE_SHOT') {
-        const pose = computeIntroCameraPose('TITLE_SHOT', this.runIntroTimer, 0, isPortrait, CONFIG.hoverHeight);
+        const pose = computeIntroCameraPose(
+          'TITLE_SHOT',
+          this.runIntroTimer,
+          0,
+          isPortrait,
+          CONFIG.hoverHeight,
+        );
         this.introHouseGroup.visible = true;
         this.introHouseGroup.position.set(-3.6, 0, -16);
         this.playerGroup.visible = false;
@@ -1233,7 +1335,13 @@ export class HyperdriveEngine {
 
       if (intro.phase === 'SWEEP_IN') {
         const s = intro.sweepT;
-        const pose = computeIntroCameraPose('SWEEP_IN', this.runIntroTimer, s, isPortrait, CONFIG.hoverHeight);
+        const pose = computeIntroCameraPose(
+          'SWEEP_IN',
+          this.runIntroTimer,
+          s,
+          isPortrait,
+          CONFIG.hoverHeight,
+        );
         this.introHouseGroup.visible = s < 0.72;
         this.introHouseGroup.position.z = -16 + s * 46;
         this.playerGroup.visible = true;
@@ -1310,10 +1418,7 @@ export class HyperdriveEngine {
         this.runCredits += 120;
         this.sound.playRegionClear();
         this.callbacks.onContractAdvance('perfect_region', 1);
-        this.callbacks.onCallout(
-          `PERFECT ${regionTitle}! +1,500`,
-          'text-emerald-300 font-black',
-        );
+        this.callbacks.onCallout(`PERFECT ${regionTitle}! +1,500`, 'text-emerald-300 font-black');
       } else {
         this.callbacks.onCallout(regionTitle, 'text-amber-200 font-bold');
       }
@@ -1388,7 +1493,10 @@ export class HyperdriveEngine {
     });
 
     this.sunElevation = solarStep.sunElevation;
-    this.solarBattery = Math.max(0,solarStep.solarBattery - (manualBoost && this.boostTimer <= 0 ? 55 * dt : 0));
+    this.solarBattery = Math.max(
+      0,
+      solarStep.solarBattery - (manualBoost && this.boostTimer <= 0 ? 55 * dt : 0),
+    );
     if (this.solarBattery === 0) {
       this.keys.nitro = false;
       this.nitroLatched = false;
@@ -1424,7 +1532,8 @@ export class HyperdriveEngine {
 
     if (this.invulnerableTimer > 0) this.invulnerableTimer -= dt;
     if (this.abilityCooldown > 0) this.abilityCooldown = Math.max(0, this.abilityCooldown - dt);
-    if (this.abilityActiveTimer > 0) this.abilityActiveTimer = Math.max(0, this.abilityActiveTimer - dt);
+    if (this.abilityActiveTimer > 0)
+      this.abilityActiveTimer = Math.max(0, this.abilityActiveTimer - dt);
 
     // Free open-horizon lateral gliding (sensitivity applies uniformly across touch, gyro & keyboard!)
     const steerInput = computeEffectiveSteer(
@@ -1461,7 +1570,13 @@ export class HyperdriveEngine {
     }
 
     const isPortraitCam = this.camera.aspect < 1;
-    const speedRatio = Math.max(0, Math.min(1.5, (this.speed - stats.baseSpeed) / Math.max(10, stats.maxSpeed - stats.baseSpeed)));
+    const speedRatio = Math.max(
+      0,
+      Math.min(
+        1.5,
+        (this.speed - stats.baseSpeed) / Math.max(10, stats.maxSpeed - stats.baseSpeed),
+      ),
+    );
     const camRig = computeFlightCameraRig({
       shipX: this.shipX,
       shipY: this.shipY,
@@ -1574,8 +1689,7 @@ export class HyperdriveEngine {
     }
 
     // Spawn ahead across FULL map width with smart density cap so frame rate stays silky 60fps
-    const shouldSpawnObstacles =
-      !inTutorial || this.tutorialPhase === 'GENTLE_TIP';
+    const shouldSpawnObstacles = !inTutorial || this.tutorialPhase === 'GENTLE_TIP';
     if (shouldSpawnObstacles) {
       this.spawnAccum += dt * this.speed;
       const labyrinthFactor = regionIndex >= 5 ? 0.86 : 1.0;
@@ -1645,6 +1759,7 @@ export class HyperdriveEngine {
       obs.shadowMesh.scale.set(obs.width * 1.04, Math.max(0.1, sLen), 1);
       obs.shadowMesh.position.set(0, 0.03, obs.depth * 0.5 + sLen * 0.5);
       obs.shadowMesh.visible =
+        (!this.budget.cascades || !this.blockTransforms.has(obs.group)) &&
         Boolean(this.profile.shadowsEnabled) &&
         !this.inVoid &&
         obs.type !== 'ROGUE_DRONE' &&
@@ -1660,7 +1775,14 @@ export class HyperdriveEngine {
         if (obs.type === 'TUNNEL_ROOF') {
           if (intersectsTunnel(prevZ, currZ, obs.depth)) {
             collisionOutcome = resolveTunnelCollision(
-              this.shipX, this.shipY, obs.group.position.x, 3.8, 6.2, 4.6, 7.2, 1.35,
+              this.shipX,
+              this.shipY,
+              obs.group.position.x,
+              3.8,
+              6.2,
+              4.6,
+              7.2,
+              1.35,
             );
           }
         } else {
@@ -1686,14 +1808,24 @@ export class HyperdriveEngine {
           }
         }
 
-        if (collisionOutcome === 'NONE' && obs.type === 'TUNNEL_ROOF' &&
-            prevZ < 0 && currZ >= 0 && Math.abs(this.shipX - obs.group.position.x) < 2.8 &&
-            this.shipY < 4.2 && !obs.glanced && this.invulnerableTimer <= 0) {
+        if (
+          collisionOutcome === 'NONE' &&
+          obs.type === 'TUNNEL_ROOF' &&
+          prevZ < 0 &&
+          currZ >= 0 &&
+          Math.abs(this.shipX - obs.group.position.x) < 2.8 &&
+          this.shipY < 4.2 &&
+          !obs.glanced &&
+          this.invulnerableTimer <= 0
+        ) {
           const bonus = passBonus(this.passChain, this.lastPass, this.distance);
           this.passChain = bonus.chain;
           this.lastPass = this.distance;
           this.score += bonus.points;
-          this.callbacks.onCallout('THREAD ×' + bonus.chain + '  +' + bonus.points, 'text-cyan-200 font-black');
+          this.callbacks.onCallout(
+            'THREAD ×' + bonus.chain + '  +' + bonus.points,
+            'text-cyan-200 font-black',
+          );
           triggerHaptic(this.profile.haptics, 16);
         }
         if (collisionOutcome !== 'NONE') this.passChain = 0;
@@ -1714,6 +1846,7 @@ export class HyperdriveEngine {
             this.invulnerableTimer = stats.invulnDuration;
             this.shakeIntensity = 0.55;
             this.sound.playShieldShatter();
+            this.spawnShockwave(this.playerGroup.position, 0x68efff, 0.55, 19, true);
             triggerHaptic(this.profile.haptics, [35, 30, 50]);
             this.callbacks.onCallout('SHIELD ABSORBED CRASH!', 'text-sky-300 font-black');
             this.spawnExplosion(obs.group.position, 0x38bdf8, 22);
@@ -1775,10 +1908,7 @@ export class HyperdriveEngine {
         col.group.rotation.y += dt * 2.5;
       }
 
-      const distToPlayer = Math.hypot(
-        col.group.position.x - this.shipX,
-        col.group.position.z,
-      );
+      const distToPlayer = Math.hypot(col.group.position.x - this.shipX, col.group.position.z);
       if (distToPlayer < pullRadius && col.group.position.z < 5) {
         col.group.position.x = THREE.MathUtils.damp(col.group.position.x, this.shipX, 9, dt);
       }
@@ -1895,6 +2025,7 @@ export class HyperdriveEngine {
     this.groundMesh.position.x = this.shipX;
     this.roadGridHelper.position.x = Math.round(this.shipX / 10) * 10;
     this.sunGroup.position.x = this.shipX;
+    this.sunLight.color.setRGB(1, 0.54 + 0.4 * this.sunElevation, 0.3 + 0.55 * this.sunElevation);
     this.sunLight.position.set(this.shipX + 14, 10 + this.sunElevation * 58, -160);
     this.sunLight.target.position.set(this.shipX, 0, -10);
 
@@ -1983,9 +2114,19 @@ export class HyperdriveEngine {
       !this.inVoid &&
       this.runIntroPhase === 'DONE' &&
       this.tutorialPhase === 'DONE';
-    if (allowBirdDrop && this.birdFlockGroup.position.z > -160 && this.birdFlockGroup.position.z < -60 && this.birdDropCount < 2) {
+    if (
+      allowBirdDrop &&
+      this.birdFlockGroup.position.z > -160 &&
+      this.birdFlockGroup.position.z < -60 &&
+      this.birdDropCount < 2
+    ) {
       this.birdDropCount++;
-      this.addCollectible('TRI', this.birdFlockGroup.position.x, 0.2, this.birdFlockGroup.position.z);
+      this.addCollectible(
+        'TRI',
+        this.birdFlockGroup.position.x,
+        0.2,
+        this.birdFlockGroup.position.z,
+      );
     }
     if (this.birdTimer <= 0 || this.birdFlockGroup.position.z > 30) {
       this.birdTimer = 14 + this.sceneryRandom() * 8;
@@ -2096,10 +2237,7 @@ export class HyperdriveEngine {
       this.groundMat.needsUpdate = true;
     }
     this.mountainMat.color.lerp(this.tmpFog, dt * 2.5);
-    this.cloudMat.color
-      .setHex(0xffffff)
-      .lerp(this.tmpFog, 0.28)
-      .lerp(this.tmpSun, 0.12);
+    this.cloudMat.color.setHex(0xffffff).lerp(this.tmpFog, 0.28).lerp(this.tmpSun, 0.12);
     this.obstacleMat.color.lerp(this.tmpObs, dt * 3.0);
     this.sunDiscMat.color.setHex(0xffffff).lerp(this.tmpSun, 0.12);
     this.sunHaloMat.color.lerp(this.tmpSun, dt * 3.5);
@@ -2135,9 +2273,10 @@ export class HyperdriveEngine {
         const px = (i * 73 + (i % 7) * 19) % 256;
         const pw = 1 + (i % 4);
         const alpha = 0.012 + ((i * 29) % 10) * 0.0028;
-        ctx.fillStyle = i % 2 === 0
-          ? `rgba(52, 57, 64, ${alpha.toFixed(3)})`
-          : `rgba(232, 236, 240, ${(alpha * 0.72).toFixed(3)})`;
+        ctx.fillStyle =
+          i % 2 === 0
+            ? `rgba(52, 57, 64, ${alpha.toFixed(3)})`
+            : `rgba(232, 236, 240, ${(alpha * 0.72).toFixed(3)})`;
         ctx.fillRect(px, 0, pw, 256);
       }
       ctx.fillStyle = '#40557b';
@@ -2146,7 +2285,7 @@ export class HyperdriveEngine {
         ctx.fillRect(0, k, 256, 1);
       }
       ctx.fillStyle = '#beffff';
-      for (let k = 0; k < 256; k += 32) ctx.fillRect(k+1, 4, 1, 16);
+      for (let k = 0; k < 256; k += 32) ctx.fillRect(k + 1, 4, 1, 16);
       // Faint fine concrete grain & sparse motion flecks
       for (let i = 0; i < 480; i++) {
         const px = (i * 97) % 256;
@@ -2211,7 +2350,11 @@ export class HyperdriveEngine {
     return tex;
   }
 
-  private createMountainRidgeGeometry(width: number, maxH: number, peaks: number): THREE.BufferGeometry {
+  private createMountainRidgeGeometry(
+    width: number,
+    maxH: number,
+    peaks: number,
+  ): THREE.BufferGeometry {
     const verts: number[] = [];
     const step = width / peaks;
     for (let i = 0; i < peaks; i++) {
@@ -2555,6 +2698,7 @@ export class HyperdriveEngine {
       group.add(arrow);
     } else if (type === 'SHIELD') {
       const orb = new THREE.Mesh(this.shieldOrbGeo, this.shieldItemMat);
+      orb.layers.enable(1);
       orb.position.y = 1.5 + yOffset;
       group.add(orb);
     } else {
@@ -2615,7 +2759,7 @@ export class HyperdriveEngine {
     const ringMat = new THREE.MeshBasicMaterial({
       color: 0x9ef7ff,
       transparent: true,
-      opacity: 0.90,
+      opacity: 0.9,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
@@ -2630,7 +2774,7 @@ export class HyperdriveEngine {
       maxLife: 0.46,
       expandRate: 9.2,
       fadeMat: ringMat,
-      baseOpacity: 0.90,
+      baseOpacity: 0.9,
     });
 
     // 3. Burst of 10 translucent cyan glass triangle shards with bright white-cyan edges (shared geo!)
@@ -2653,11 +2797,7 @@ export class HyperdriveEngine {
       const triMesh = new THREE.Mesh(this.triShardGeo, shardMat);
       const triEdges = new THREE.LineSegments(this.triShardEdgeGeo, edgeMat);
       shardGroup.add(triMesh, triEdges);
-      shardGroup.scale.set(
-        0.7 + Math.random() * 0.95,
-        0.85 + Math.random() * 1.1,
-        1,
-      );
+      shardGroup.scale.set(0.7 + Math.random() * 0.95, 0.85 + Math.random() * 1.1, 1);
       shardGroup.position.set(
         pos.x + (Math.random() - 0.5) * 1.0,
         centerY + (Math.random() - 0.5) * 0.9,
@@ -2748,11 +2888,7 @@ export class HyperdriveEngine {
       const triMesh = new THREE.Mesh(this.triShardGeo, shardMat);
       const triEdges = new THREE.LineSegments(this.triShardEdgeGeo, edgeMat);
       shardGroup.add(triMesh, triEdges);
-      shardGroup.scale.set(
-        0.95 + Math.random() * 1.45,
-        1.1 + Math.random() * 1.55,
-        1,
-      );
+      shardGroup.scale.set(0.95 + Math.random() * 1.45, 1.1 + Math.random() * 1.55, 1);
       shardGroup.position.set(
         pos.x + (Math.random() - 0.5) * 1.6,
         Math.max(0.6, pos.y + (Math.random() - 0.3) * 1.2),
@@ -2791,7 +2927,13 @@ export class HyperdriveEngine {
     this.trimParticleBudget();
   }
 
-  private spawnShockwave(pos: THREE.Vector3, colorHex: number, maxLife = 0.85, expandRate = 11.5): void {
+  private spawnShockwave(
+    pos: THREE.Vector3,
+    colorHex: number,
+    maxLife = 0.85,
+    expandRate = 11.5,
+    emp = false,
+  ): void {
     const ringMat = new THREE.MeshBasicMaterial({
       color: colorHex,
       transparent: true,
@@ -2800,6 +2942,7 @@ export class HyperdriveEngine {
       depthWrite: false,
     });
     const ring = new THREE.Mesh(this.shockRingGeo, ringMat);
+    if (emp) ring.layers.enable(1);
     ring.position.copy(pos);
     ring.rotation.x = -Math.PI / 2;
     this.scene.add(ring);
@@ -2819,6 +2962,7 @@ export class HyperdriveEngine {
       depthWrite: false,
     });
     const core = new THREE.Mesh(this.shockCoreGeo, coreMat);
+    if (emp) core.layers.enable(1);
     core.position.copy(pos);
     this.scene.add(core);
     this.particles.push({
@@ -3111,8 +3255,7 @@ export class HyperdriveEngine {
 
   private emitTelemetry(_force = false): void {
     const { map, regionIndex } = resolveActiveSector(this.profile.selectedMap, this.distance);
-    const regionProgress =
-      (this.distance % CONFIG.regionLengthMeters) / CONFIG.regionLengthMeters;
+    const regionProgress = (this.distance % CONFIG.regionLengthMeters) / CONFIG.regionLengthMeters;
 
     this.callbacks.onTelemetry({
       mode: this.mode,
@@ -3180,6 +3323,7 @@ export class HyperdriveEngine {
     const themeChanged = nextProfile.selectedHomeTheme !== this.profile.selectedHomeTheme;
 
     const gfxChanged =
+      nextProfile.effects !== this.profile.effects ||
       nextProfile.renderScale !== this.profile.renderScale ||
       nextProfile.shadowsEnabled !== this.profile.shadowsEnabled ||
       nextProfile.bloomEnabled !== this.profile.bloomEnabled ||
@@ -3218,7 +3362,10 @@ export class HyperdriveEngine {
       this.contactShadow.visible = Boolean(this.profile.shadowsEnabled);
     }
 
-    if ((shipChanged || trailChanged || decalsChanged) && (this.mode !== 'MENU' || this.menuView === 'CUSTOMIZE' || this.menuView === 'MAIN')) {
+    if (
+      (shipChanged || trailChanged || decalsChanged) &&
+      (this.mode !== 'MENU' || this.menuView === 'CUSTOMIZE' || this.menuView === 'MAIN')
+    ) {
       const targetShip = this.mode === 'MENU' ? this.previewShipId : nextProfile.selectedShip;
       this.shipParts = buildPlayerHoverJet(this.shipMeshGroup, this.shipMaterials, targetShip, {
         trailId: nextProfile.selectedTrail,
@@ -3350,11 +3497,14 @@ export class HyperdriveEngine {
     } else {
       targetRatio = Math.max(0.5, Math.min(dpr, 1.75) * scaleMult);
     }
-    this.renderer.setPixelRatio(targetRatio);
+    const limited = this.isSoftwareGl || window.matchMedia('(pointer: coarse)').matches;
+    this.budget = graphicsBudget(q, this.profile, limited);
+    this.baseRatio = limited ? Math.min(targetRatio, 1.15) : targetRatio;
+    this.pacing = new FrameBudget();
+    this.renderer.setPixelRatio(this.baseRatio);
     const width = Math.max(1, this.container.clientWidth || window.innerWidth);
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
     this.renderer.setSize(width, height, false);
-    this.renderer.shadowMap.enabled = false;
 
     const bloomOn = Boolean(this.profile.bloomEnabled);
     this.sunCoronaSprite.visible = bloomOn;
@@ -3675,7 +3825,7 @@ export class HyperdriveEngine {
 
   pauseGame(): void {
     if (this.mode !== 'PLAYING' || this.pendingEndMode !== 'NONE') return;
-    this.keys = {left:false,right:false,nitro:false};
+    this.keys = { left: false, right: false, nitro: false };
     this.nitroLatched = false;
     this.setAnalogSteer(0);
     this.mode = 'PAUSED';
@@ -3746,7 +3896,14 @@ export class HyperdriveEngine {
   }
 
   triggerEmergencyPortal(): void {
-    if (this.mode !== 'PLAYING' || this.pendingEndMode !== 'NONE' || this.inVoid || this.runIntroPhase !== 'DONE' || this.tutorialPhase !== 'DONE') return;
+    if (
+      this.mode !== 'PLAYING' ||
+      this.pendingEndMode !== 'NONE' ||
+      this.inVoid ||
+      this.runIntroPhase !== 'DONE' ||
+      this.tutorialPhase !== 'DONE'
+    )
+      return;
     if (this.portalCharges <= 0) return;
     this.portalCharges--;
     this.activateVoidWarp(true);
@@ -3808,7 +3965,10 @@ export class HyperdriveEngine {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
-    this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestored);
+    this.renderer.domElement.removeEventListener(
+      'webglcontextrestored',
+      this.handleContextRestored,
+    );
 
     this.clearWorldEntities();
     disposeShipGeometries(this.shipMeshGroup);
@@ -3820,6 +3980,11 @@ export class HyperdriveEngine {
     this.contactShadow.geometry.dispose();
     if (this.contactShadow.material instanceof THREE.Material)
       this.contactShadow.material.dispose();
+    this.distant.material.dispose();
+    this.distant.dispose();
+    this.cinematic.dispose();
+    this.sunRig.dispose();
+    this.shipMaterials.paint.dispose();
     this.blocks.dispose();
     this.groundMat.dispose();
     this.groundMesh.geometry.dispose();
