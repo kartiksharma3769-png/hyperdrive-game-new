@@ -1,3 +1,4 @@
+import {panelMap} from './artDirection';
 import * as THREE from 'three';
 import { HOME_THEMES_CATALOG } from '../data/catalogs';
 import type { HomeThemeId } from '../types/game';
@@ -30,12 +31,14 @@ export class HangarTunnelStage {
       color: 0x3b2d68,
       metalness: 0.25,
       roughness: 0.62,
+      map: panelMap('tower'),
       flatShading: true,
     });
     this.floorMat = new THREE.MeshStandardMaterial({
       color: 0x2a1f4d,
       metalness: 0.45,
-      roughness: 0.35,
+      roughness: 0.82,
+      map: panelMap('runway'),
     });
     this.rimMat = new THREE.MeshBasicMaterial({
       color: 0x8b5cf6,
@@ -61,7 +64,13 @@ export class HangarTunnelStage {
     const centerStrip = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 190), this.rimMat);
     centerStrip.rotation.x = -Math.PI / 2;
     centerStrip.position.set(0, 0.01, -80);
-    this.tunnelGroup.add(centerStrip);
+    centerStrip.position.x = 3.85;
+    const otherStrip = centerStrip.clone();
+    otherStrip.position.x = -3.85;
+    this.tunnelGroup.add(centerStrip,otherStrip);
+    const light = new THREE.PointLight(0x36dcff, 32, 10);
+    light.position.set(-2, 2.2, -2.4);
+    this.tunnelGroup.add(light);
 
     ([-1, 1] as const).forEach((side) => {
       const bevelWall = new THREE.Mesh(new THREE.BoxGeometry(1.4, 3.2, 190), this.floorMat);
@@ -99,6 +108,12 @@ export class HangarTunnelStage {
       const lightSlit = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.12, 0.35), this.rimMat);
       lightSlit.position.set(0, 7.35, 1.3);
 
+      for (const side of [-1,1]) {
+        const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.12,4.3,0.14),this.portalMat);
+        lamp.position.set(side*6.2,5.25,1.84);
+        lamp.rotation.z=side*0.32;
+        segGroup.add(lamp);
+      }
       segGroup.add(
         leftPillar,
         rightPillar,
@@ -162,8 +177,8 @@ export class HangarTunnelStage {
 
   applyTheme(themeId: HomeThemeId): void {
     const theme = HOME_THEMES_CATALOG.find((t) => t.id === themeId) || HOME_THEMES_CATALOG[0];
-    this.wallMat.color.setHex(theme.wallHex);
-    this.floorMat.color.setHex(theme.floorHex);
+    this.wallMat.color.setHex(theme.wallHex).multiplyScalar(0.24);
+    this.floorMat.color.setHex(theme.floorHex).multiplyScalar(0.52);
     this.portalMat.color.setHex(theme.portalHex);
     this.portalHaloMat.color.setHex(theme.portalHex);
     this.rimMat.color.setHex(theme.rimHex);
@@ -183,7 +198,8 @@ export class HangarTunnelStage {
     if (viewMode === 'TUNNEL') {
       this.splashGroup.visible = false;
       this.tunnelGroup.visible = true;
-      const travel = dt * 36;
+      const travel = dt * 9;
+      this.floorMat.map!.offset.y = (this.floorMat.map!.offset.y + travel * 12 / 190) % 1;
       const totalSpan = this.segmentCount * this.segmentSpacing;
       for (let i = 0; i < this.segments.length; i++) {
         const seg = this.segments[i];
@@ -210,6 +226,8 @@ export class HangarTunnelStage {
     };
     disposeGroup(this.tunnelGroup);
     disposeGroup(this.splashGroup);
+    this.wallMat.map?.dispose();
+    this.floorMat.map?.dispose();
     this.wallMat.dispose();
     this.floorMat.dispose();
     this.rimMat.dispose();

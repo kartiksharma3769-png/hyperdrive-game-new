@@ -212,6 +212,8 @@ export interface PlayerProfile {
   showTouchHud: boolean;
   claimedAchievements: string[];
   lastDailyClaim: number;
+  grantClaimed?: boolean;
+  lastPod?: string;
   privacyAccepted: boolean;
   starterChallengeSeen: boolean;
   starterChallengeDone: boolean;

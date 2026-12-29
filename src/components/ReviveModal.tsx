@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Plus } from 'lucide-react';
 import { GEM_CREDIT_COST } from '../game/rules';
 import type { PlayerProfile } from '../types/game';
@@ -7,7 +7,6 @@ interface ReviveModalProps {
   visible: boolean;
   profile: PlayerProfile;
   compactLandscape?: boolean;
-  onReviveWithAd: () => void;
   onReviveWithGem: () => void;
   onBuyGem: () => void;
   onSkip: () => void;
@@ -17,27 +16,10 @@ export const ReviveModal: React.FC<ReviveModalProps> = ({
   visible,
   profile,
   compactLandscape = false,
-  onReviveWithAd,
   onReviveWithGem,
   onBuyGem,
   onSkip,
 }) => {
-  const [adRestoring, setAdRestoring] = useState(false);
-
-  useEffect(() => {
-    if (!visible) {
-      setAdRestoring(false);
-    }
-  }, [visible]);
-
-  useEffect(() => {
-    if (!visible || !adRestoring) return;
-    const t = window.setTimeout(() => {
-      onReviveWithAd();
-    }, 1350);
-    return () => window.clearTimeout(t);
-  }, [adRestoring, onReviveWithAd, visible]);
-
   if (!visible) return null;
 
   const activeContract = profile.contracts[0];
@@ -50,7 +32,7 @@ export const ReviveModal: React.FC<ReviveModalProps> = ({
       aria-modal="true"
       aria-label="Revive Solar Craft"
       onClick={() => {
-        if (!adRestoring) onSkip();
+        onSkip();
       }}
       className="fixed inset-0 z-40 flex flex-col items-center justify-center bg-slate-950/60 p-3 select-none cursor-pointer"
     >
@@ -132,73 +114,39 @@ export const ReviveModal: React.FC<ReviveModalProps> = ({
           <div className="w-full h-4 bg-[#202a49] rounded-full p-0.5 border border-[#141b31] overflow-hidden shadow-inner">
             <div
               onAnimationEnd={() => {
-                if (!adRestoring) onSkip();
+                onSkip();
               }}
-              className={`w-full h-full rounded-full bg-gradient-to-r from-[#22d3ee] via-[#38bdf8] to-[#6366f1] revive-bar-fill ${
-                adRestoring ? 'revive-bar-paused' : ''
-              }`}
+              className={`w-full h-full rounded-full bg-gradient-to-r from-[#22d3ee] via-[#38bdf8] to-[#6366f1] revive-bar-fill `}
             />
           </div>
 
-          {adRestoring ? (
-            <div className="min-h-[54px] flex flex-col items-center justify-center">
-              <div className="font-orbitron text-xs font-black text-[#2a3352] tracking-wider uppercase">
-                RESTORING SOLAR CRAFT...
-              </div>
-              <div className="text-[11px] font-bold text-[#4a5578] mt-0.5">
-                Deploying safety pulse
-              </div>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-3.5 pt-0.5">
-              {/* Watch Ad Free Revive Button */}
-              <button
-                type="button"
-                onClick={() => setAdRestoring(true)}
-                aria-label="Watch Ad to Revive"
-                className="min-h-[52px] rounded-full bg-gradient-to-b from-[#697bc8] to-[#414f8f] hover:from-[#798bd6] hover:to-[#4c5b9e] border-2 border-[#a8b6ee] text-white shadow-md flex items-center justify-center gap-1 active:scale-95 transition cursor-pointer"
-              >
-                <div className="relative flex items-center justify-center">
-                  <svg viewBox="0 0 36 26" className="w-8 h-6" aria-hidden="true">
-                    <rect x="2" y="3" width="32" height="20" rx="3" fill="#ffffff" />
-                    <rect x="4.5" y="5.5" width="3" height="2.5" fill="#414f8f" />
-                    <rect x="4.5" y="11.5" width="3" height="2.5" fill="#414f8f" />
-                    <rect x="4.5" y="17.5" width="3" height="2.5" fill="#414f8f" />
-                    <rect x="28.5" y="5.5" width="3" height="2.5" fill="#414f8f" />
-                    <rect x="28.5" y="11.5" width="3" height="2.5" fill="#414f8f" />
-                    <rect x="28.5" y="17.5" width="3" height="2.5" fill="#414f8f" />
-                    <polygon points="14,8.5 24,13 14,17.5" fill="#414f8f" />
-                  </svg>
-                  <span className="absolute -top-1 -right-2 bg-[#232d4c] text-white font-orbitron text-[8px] font-black px-1 rounded leading-tight">
-                    Ad
-                  </span>
-                </div>
-              </button>
-
-              {/* Ruby Gem Instant Revive Button */}
-              <button
-                type="button"
-                onClick={onReviveWithGem}
-                aria-label="Use 1 Gem to Revive"
-                className={`min-h-[52px] rounded-full border-2 shadow-md flex items-center justify-center gap-2 active:scale-95 transition cursor-pointer ${
-                  hasGem
-                    ? 'bg-gradient-to-b from-[#697bc8] to-[#414f8f] hover:from-[#798bd6] hover:to-[#4c5b9e] border-[#a8b6ee] text-white'
-                    : 'bg-slate-400/80 border-slate-500 text-slate-700'
-                }`}
-              >
-                <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden="true">
-                  <polygon
-                    points="12,2 20,8 18,19 12,22 6,19 4,8"
-                    fill="#dc2626"
-                    stroke="#fecaca"
-                    strokeWidth="1.2"
-                  />
-                  <polygon points="12,2 16,9 12,22 8,9" fill="#ef4444" opacity="0.85" />
-                </svg>
-                <span className="font-orbitron text-lg font-black tabular-nums">1</span>
-              </button>
-            </div>
-          )}
+          <div className="grid grid-cols-2 gap-3.5 pt-0.5">
+            <button type="button" onClick={onSkip} className="text-slate-800 font-bold">
+              End flight
+            </button>
+            {/* Ruby Gem Instant Revive Button */}
+            <button
+              type="button"
+              onClick={onReviveWithGem}
+              aria-label="Use 1 Gem to Revive"
+              className={`min-h-[52px] rounded-full border-2 shadow-md flex items-center justify-center gap-2 active:scale-95 transition cursor-pointer ${
+                hasGem
+                  ? 'bg-gradient-to-b from-[#697bc8] to-[#414f8f] hover:from-[#798bd6] hover:to-[#4c5b9e] border-[#a8b6ee] text-white'
+                  : 'bg-slate-400/80 border-slate-500 text-slate-700'
+              }`}
+            >
+              <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden="true">
+                <polygon
+                  points="12,2 20,8 18,19 12,22 6,19 4,8"
+                  fill="#dc2626"
+                  stroke="#fecaca"
+                  strokeWidth="1.2"
+                />
+                <polygon points="12,2 16,9 12,22 8,9" fill="#ef4444" opacity="0.85" />
+              </svg>
+              <span className="font-orbitron text-lg font-black tabular-nums">1</span>
+            </button>
+          </div>
         </div>
 
         {/* Bottom Skip Label */}
@@ -206,7 +154,7 @@ export const ReviveModal: React.FC<ReviveModalProps> = ({
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            if (!adRestoring) onSkip();
+            onSkip();
           }}
           className="text-slate-100 hover:text-white font-bold text-sm sm:text-base tracking-wide drop-shadow cursor-pointer"
         >

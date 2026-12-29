@@ -9,7 +9,6 @@ import {
   Play,
   Plus,
   Settings,
-  Sparkles,
   X,
 } from 'lucide-react';
 import {
@@ -20,7 +19,6 @@ import {
   computePilotLevel,
   getDailyResetCountdown,
   getDailySeedKey,
-  getOfferCountdownLabel,
   getStarterChallengeSummary,
   toRomanNumeral,
 } from '../game/rules';
@@ -62,13 +60,11 @@ interface MobileLobbyShellProps {
   onToggleMute: () => void;
   onOpenSettings: () => void;
   onOpenStore: (neededTris?: number | null) => void;
-  onOpenPremium: () => void;
   onOpenStarterPack: () => void;
-  onOpenPlayStore: () => void;
+  onOpenVault: () => void;
   onLaunchGame: () => void;
   onCycleHangarCamera: () => void;
   onBuyGem: () => void;
-  onDismissPromo: (promoId: string) => void;
   onPreviewShip: (shipId: ShipId) => void;
   onResetPreviewToSelected?: () => void;
   onPreviewTrail?: (trailId: TrailId) => void;
@@ -112,13 +108,11 @@ export const MobileLobbyShell: React.FC<MobileLobbyShellProps> = ({
   onSelectGameMode,
   onOpenSettings,
   onOpenStore,
-  onOpenPremium,
   onOpenStarterPack,
-  onOpenPlayStore,
+  onOpenVault,
   onLaunchGame,
   onCycleHangarCamera,
   onBuyGem,
-  onDismissPromo,
   onPreviewShip,
   onResetPreviewToSelected,
   onPreviewTrail,
@@ -147,7 +141,7 @@ export const MobileLobbyShell: React.FC<MobileLobbyShellProps> = ({
   const pilot = computePilotLevel(profile.pilotXp);
   const dailyCountdown = getDailyResetCountdown();
   const dailyDate = getDailySeedKey();
-  const offerCountdown = getOfferCountdownLabel(Date.now());
+
   const mapObj = MAPS_CATALOG.find((m) => m.id === profile.selectedMap) || MAPS_CATALOG[0];
 
   const activeContract = profile.contracts[0];
@@ -161,10 +155,6 @@ export const MobileLobbyShell: React.FC<MobileLobbyShellProps> = ({
   const currentMode = MODE_ORDER[modeIdx];
   const nextMode = MODE_ORDER[(modeIdx + 1) % MODE_ORDER.length];
 
-  const hidePremiumPromo =
-    profile.isPremium || profile.dismissedPromos?.includes('premium_banner');
-  const hideSpikePromo =
-    profile.unlockedTrails.includes('SPIKE') || profile.dismissedPromos?.includes('spike_trails');
 
   const showTrailDirectly = initialCustomizeCategory === 'TRAIL';
 
@@ -234,7 +224,7 @@ export const MobileLobbyShell: React.FC<MobileLobbyShellProps> = ({
           onClaimInstantGrant={onClaimInstantGrant}
           onClaimDailyCrate={onClaimDailyCrate}
           onOpenMysteryPod={onOpenMysteryPod}
-          onOpenPlayStore={() => onOpenStore(null)}
+          onOpenVault={onOpenVault}
           onClose={() => onSelectTab('LOBBY')}
         />
       </div>
@@ -243,7 +233,7 @@ export const MobileLobbyShell: React.FC<MobileLobbyShellProps> = ({
 
   // ==================== MAIN 3D MOVING CORRIDOR LOBBY (MATCHING VIDEO) ====================
   return (
-    <div className="fixed inset-0 z-30 flex flex-col justify-between pointer-events-none select-none">
+    <div className="flight-deck fixed inset-0 z-30 flex flex-col justify-between pointer-events-none select-none">
       {/* 1. HEADER: Level Progress Pill + Streak | Trapezoid Mode Bar | Quads + Tris + Green '+' Store Button */}
       <header className="w-full pointer-events-auto">
         <div
@@ -287,7 +277,7 @@ export const MobileLobbyShell: React.FC<MobileLobbyShellProps> = ({
                 type="button"
                 onClick={() => onSelectGameMode(prevMode.id)}
                 aria-label={`Switch to ${prevMode.label}`}
-                className="flex items-center gap-0.5 font-condensed text-[11px] sm:text-xs font-extrabold text-[#1f2940]/85 hover:text-white tracking-wider uppercase cursor-pointer whitespace-nowrap"
+                className="flex items-center gap-0.5 font-condensed text-[11px] sm:text-xs font-extrabold text-white hover:text-white tracking-wider uppercase cursor-pointer whitespace-nowrap"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">{prevMode.label}</span>
@@ -305,7 +295,7 @@ export const MobileLobbyShell: React.FC<MobileLobbyShellProps> = ({
                 type="button"
                 onClick={() => onSelectGameMode(nextMode.id)}
                 aria-label={`Switch to ${nextMode.label}`}
-                className="flex items-center gap-0.5 font-condensed text-[11px] sm:text-xs font-extrabold text-[#1f2940]/85 hover:text-white tracking-wider uppercase cursor-pointer whitespace-nowrap"
+                className="flex items-center gap-0.5 font-condensed text-[11px] sm:text-xs font-extrabold text-white hover:text-white tracking-wider uppercase cursor-pointer whitespace-nowrap"
               >
                 <span className="hidden sm:inline">{nextMode.label}</span>
                 <ChevronRight className="w-3.5 h-3.5" />
@@ -386,70 +376,18 @@ export const MobileLobbyShell: React.FC<MobileLobbyShellProps> = ({
         {/* Center Unobstructed 3D Moving Corridor + Ship */}
         <div className="flex-1" />
 
-        {/* Right Floating Promo Cards (Get Premium Version + 30% OFF Spike Trails) */}
-        <div className="flex flex-col gap-2.5 pointer-events-auto items-end self-start mt-2 sm:mt-6">
-          {!hidePremiumPromo && (
-            <div className="relative w-32 sm:w-40 rounded-lg bg-gradient-to-br from-[#3b2c68]/92 via-[#2b3463]/92 to-[#6b3c75]/92 border-2 border-[#a88ed9] shadow-xl overflow-visible">
-              <button
-                type="button"
-                onClick={() => onDismissPromo('premium_banner')}
-                aria-label="Dismiss Premium promo"
-                className="absolute -top-2 -right-2 w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-gradient-to-b from-[#8bb5ee] to-[#4c6da8] border border-white text-white flex items-center justify-center cursor-pointer z-10"
-              >
-                <X className="w-3 h-3 stroke-[3]" />
-              </button>
-              <button
-                type="button"
-                onClick={onOpenPremium}
-                className="w-full px-2.5 py-2 text-center cursor-pointer"
-              >
-                <div className="font-condensed text-[11px] sm:text-xs font-extrabold text-white leading-tight tracking-wide">
-                  Get Premium Version
-                </div>
-              </button>
-            </div>
-          )}
-
-          {!hideSpikePromo && (
-            <div className="relative w-32 sm:w-40 rounded-lg bg-gradient-to-b from-[#1f2947]/92 to-[#161c33]/94 border-2 border-[#6e7fa8] shadow-xl overflow-visible">
-              <button
-                type="button"
-                onClick={() => onDismissPromo('spike_trails')}
-                aria-label="Dismiss Spike Trails promo"
-                className="absolute -top-2 -right-2 w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-gradient-to-b from-[#8bb5ee] to-[#4c6da8] border border-white text-white flex items-center justify-center cursor-pointer z-10"
-              >
-                <X className="w-3 h-3 stroke-[3]" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenStore(null)}
-                className="w-full p-2 flex items-center gap-2 text-left cursor-pointer"
-              >
-                <div className="w-8 h-9 rounded bg-gradient-to-b from-slate-200 to-slate-500 border border-white/50 flex items-center justify-center shrink-0">
-                  <Sparkles className="w-4 h-4 text-slate-800" />
-                </div>
-                <div className="min-w-0 leading-tight">
-                  <div className="font-condensed text-xs sm:text-sm font-extrabold text-amber-300 uppercase">
-                    30% OFF
-                  </div>
-                  <div className="font-condensed text-[10px] sm:text-[11px] font-extrabold text-white uppercase truncate">
-                    SPIKE TRAILS
-                  </div>
-                  <div className="text-[8px] sm:text-[9px] text-slate-300 truncate">
-                    {offerCountdown}
-                  </div>
-                </div>
-              </button>
-            </div>
-          )}
-        </div>
+        <button type="button" className="self-start mt-3 text-right pointer-events-auto rounded-xl p-2 bg-slate-950/70 border border-sky-300/30" onClick={onOpenVault}>
+          <span className="block text-[10px] tracking-widest text-sky-200">DAILY BEST</span>
+          <strong className="font-orbitron text-sm">{profile.dailyBestDate === dailyDate ? profile.dailyBestScore.toLocaleString() : 0}</strong>
+        </button>
       </div>
+      <div className="deck-title">HYPERDRIVE <span>INFINITE</span></div>
 
       {/* 3. FOOTER: Version (left) | 3 Chunky Bevel Buttons: SHIPS / PLAY / CHECK (center) | MORE + Gear (right) */}
       <footer className="w-full flex items-end justify-between px-2.5 sm:px-5 pb-[max(0.5rem,env(safe-area-inset-bottom))] gap-2">
         {/* Bottom-Left: Version tag */}
         <div className="hidden sm:block text-[10px] font-bold text-slate-200/80 whitespace-nowrap shrink-0 pb-1">
-          Version: 1.38.1 (build 183600185)
+          ₡ {profile.credits.toLocaleString()} · {profile.totalRuns} FLIGHTS
         </div>
 
         {/* Bottom-Center: Exact 3-button Cluster */}
@@ -480,7 +418,7 @@ export const MobileLobbyShell: React.FC<MobileLobbyShellProps> = ({
               compactLandscape ? 'w-14 h-14' : 'w-16 h-16 sm:w-[70px] sm:h-[70px]'
             }`}
           >
-            <Play className="w-7 h-7 sm:w-8 sm:h-8 text-white fill-white ml-1 group-hover:scale-110 transition" />
+            <Play className="w-7 h-7 sm:w-8 sm:h-8 text-white fill-current ml-1 group-hover:scale-110 transition" /><span>LAUNCH</span>
           </button>
 
           {/* CHECKMARK / Challenges Pill */}
@@ -575,11 +513,11 @@ export const MobileLobbyShell: React.FC<MobileLobbyShellProps> = ({
                 type="button"
                 onClick={() => {
                   setMoreOpen(false);
-                  onOpenPlayStore();
+                  onOpenVault();
                 }}
                 className="w-full min-h-[42px] rounded-xl bg-[#26345e] hover:bg-[#314378] border border-[#5a73b8] text-sky-300 font-condensed text-base font-bold tracking-wider uppercase cursor-pointer"
               >
-                ANDROID APK / MOBILE BUILD KIT
+                PILOT VAULT / DAILY SCORES
               </button>
             </div>
           </div>

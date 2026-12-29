@@ -50,6 +50,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onPause,
   onSkipTutorial,
   onTriggerPortal,
+  onNitroHold,
+  onNitroToggle,
   onAnalogSteer,
 }) => {
   const joyRef = useRef<HTMLDivElement | null>(null);
@@ -75,7 +77,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   const tutorialPrompt = inTutorial
     ? getTutorialPromptText(telemetry.tutorialPhase, telemetry.tutorialTrisLeft)
     : '';
-  const challenge = getStarterChallengeSummary(profile.totalRuns || 0);
+  const objective = profile.contracts[0];
+  const challenge = profile.totalRuns && objective
+    ? { title: objective.title, rewardText: objective.reward + ' Credits + ' + objective.xpReward + ' XP' }
+    : getStarterChallengeSummary(0);
 
   const applySteerFromPointer = (clientX: number, clientY: number) => {
     const el = steerZoneRef.current;
@@ -220,6 +225,13 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         }}
       />
 
+      {!inIntro && !inTutorial && telemetry.mode === 'PLAYING' && (
+        <div className="flight-readout">
+          <div>{Math.round(telemetry.speedKmh)} KM/H · {Math.floor(telemetry.distance)} M</div>
+          <div className="energy"><i style={{width: telemetry.solarBattery+'%',background:telemetry.inShadow?'#ffae50':'#54eaff'}}/></div>
+          <span>{telemetry.inShadow ? 'SHADOW' : 'SOLAR'} {Math.round(telemetry.solarBattery)}% · {telemetry.shieldCharges} SHIELD</span>
+        </div>
+      )}
       {/* Boost speed peripheral glow */}
       <div
         className={`fixed inset-0 pointer-events-none z-[6] transition-opacity duration-200 ${
@@ -407,11 +419,27 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             </div>
           </div>
 
+          {!inTutorial && profile.showTouchHud && telemetry.mode === 'PLAYING' && (
+            <button type="button" aria-label="Solar boost" aria-pressed={telemetry.isBoosting}
+              className="solar-boost"
+              onPointerDown={e=>{
+                e.stopPropagation();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                if (profile.nitroToggleMode) onNitroToggle();
+                else onNitroHold(true);
+              }}
+              onLostPointerCapture={()=>onNitroHold(false)}
+              onPointerCancel={()=>onNitroHold(false)}
+              onPointerUp={()=>onNitroHold(false)}
+              onClick={e=>{if(e.detail===0) onNitroToggle();}}>
+              {telemetry.solarBattery < 15 && !telemetry.isBoosting ? 'CHARGE' : 'BOOST'}
+            </button>
+          )}
           {/* Bottom Perimeter Controls (only alternate steering pads / optional portal) */}
           {profile.showTouchHud &&
             (profile.controlScheme !== 'TOUCH_HALVES' ||
               (telemetry.portalCharges > 0 && !telemetry.inVoid && onTriggerPortal)) && (
-              <div className="flex items-end justify-between px-1 pb-0.5 select-none pointer-events-auto">
+              <div className="flex items-end justify-between px-1 pb-0.5 select-none pointer-events-none [&>*]:pointer-events-auto">
                 <div className="flex items-center">
                   {profile.controlScheme === 'JOYSTICK' && (
                     <div

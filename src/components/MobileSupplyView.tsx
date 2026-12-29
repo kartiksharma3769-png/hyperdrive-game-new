@@ -1,3 +1,4 @@
+import {getDailySeedKey} from '../game/rules';
 import React from 'react';
 import { Dices, Gift, Play, Smartphone, X, Zap } from 'lucide-react';
 import type { PlayerProfile } from '../types/game';
@@ -8,7 +9,7 @@ interface MobileSupplyViewProps {
   onClaimInstantGrant: () => void;
   onClaimDailyCrate: () => void;
   onOpenMysteryPod: () => void;
-  onOpenPlayStore: () => void;
+  onOpenVault: () => void;
   onClose?: () => void;
 }
 
@@ -18,7 +19,7 @@ export const MobileSupplyView: React.FC<MobileSupplyViewProps> = ({
   onClaimInstantGrant,
   onClaimDailyCrate,
   onOpenMysteryPod,
-  onOpenPlayStore,
+  onOpenVault,
   onClose,
 }) => {
   const currentDay = Math.floor(Date.now() / (1000 * 60 * 60 * 24));
@@ -33,7 +34,7 @@ export const MobileSupplyView: React.FC<MobileSupplyViewProps> = ({
               SUPPLY CACHE &amp; STORE
             </h2>
             <p className="text-[11px] text-slate-400">
-              Claim daily stipends, open mystery pods, or package for Google Play &amp; iOS
+              Claim daily stipends, open mystery pods, or manage backups
             </p>
           </div>
           {onClose && (
@@ -60,16 +61,16 @@ export const MobileSupplyView: React.FC<MobileSupplyViewProps> = ({
                   SOLAR RESEARCH GRANT
                 </div>
                 <div className="text-[11px] text-slate-300">
-                  Instant funding drop to unlock solar crafts &amp; attachments.
+                  One-time funding drop to unlock solar crafts &amp; attachments.
                 </div>
               </div>
             </div>
             <button
               type="button"
-              onClick={onClaimInstantGrant}
+              disabled={profile.grantClaimed} onClick={onClaimInstantGrant}
               className="min-h-[44px] w-full sm:w-auto px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-orbitron text-xs font-black uppercase tracking-wider shrink-0 active:scale-95 transition cursor-pointer"
             >
-              CLAIM +₡ 2,500
+              {profile.grantClaimed ? 'CLAIMED' : 'CLAIM +₡ 2,500'}
             </button>
           </div>
 
@@ -125,10 +126,10 @@ export const MobileSupplyView: React.FC<MobileSupplyViewProps> = ({
             </div>
             <button
               type="button"
-              onClick={onOpenMysteryPod}
+              disabled={profile.lastPod === getDailySeedKey()} onClick={onOpenMysteryPod}
               className="min-h-[44px] w-full sm:w-auto px-4 rounded-xl bg-gradient-to-r from-purple-400 to-cyan-400 text-slate-950 font-orbitron text-xs font-black uppercase tracking-wider shrink-0 active:scale-95 transition cursor-pointer"
             >
-              OPEN (₡ 500)
+              {profile.lastPod === getDailySeedKey() ? 'OPENS NEXT UTC DAY' : 'DAILY POD (₡ 500)'}
             </button>
           </div>
 
@@ -140,19 +141,19 @@ export const MobileSupplyView: React.FC<MobileSupplyViewProps> = ({
               </div>
               <div>
                 <div className="font-orbitron text-xs sm:text-sm font-black text-white">
-                  ANDROID APK &amp; iOS APP BUILD KIT
+                  PILOT VAULT
                 </div>
                 <div className="text-[11px] text-slate-400">
-                  Capacitor CLI export guide for Google Play &amp; App Store.
+                  Save, restore or share your Daily score.
                 </div>
               </div>
             </div>
             <button
               type="button"
-              onClick={onOpenPlayStore}
+              onClick={onOpenVault}
               className="min-h-[44px] w-full sm:w-auto px-4 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/60 text-cyan-200 font-orbitron text-xs font-black uppercase tracking-wider shrink-0 flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <Play className="w-3.5 h-3.5" /> OPEN KIT
+              <Play className="w-3.5 h-3.5" /> OPEN VAULT
             </button>
           </div>
         </div>

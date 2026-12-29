@@ -22,14 +22,12 @@ interface StarterPackModalProps {
   open: boolean;
   owned: boolean;
   onClose: () => void;
-  onClaim: () => void;
 }
 
 export const StarterPackModal: React.FC<StarterPackModalProps> = ({
   open,
   owned,
   onClose,
-  onClaim,
 }) => {
   if (!open) return null;
 
@@ -85,15 +83,15 @@ export const StarterPackModal: React.FC<StarterPackModalProps> = ({
 
         <button
           type="button"
-          disabled={owned}
-          onClick={onClaim}
+          disabled
+
           className={`w-full min-h-[46px] rounded-full border-2 font-condensed text-xl font-extrabold tracking-wider uppercase shadow-xl transition ${
             owned
               ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200 cursor-default'
               : 'bg-gradient-to-b from-[#9c7dd1] to-[#684b9e] hover:from-[#ad8ee3] hover:to-[#7857b5] border-white/80 text-white active:scale-95 cursor-pointer'
           }`}
         >
-          {owned ? 'PACK UNLOCKED' : '110.00'}
+          {owned ? 'PACK UNLOCKED' : 'PURCHASES OFFLINE'}
         </button>
       </div>
     </div>
@@ -104,36 +102,16 @@ interface PremiumModalProps {
   open: boolean;
   owned: boolean;
   onClose: () => void;
-  onClaim: () => void;
 }
 
 export const PremiumModal: React.FC<PremiumModalProps> = ({
   open,
   owned,
   onClose,
-  onClaim,
 }) => {
   if (!open) return null;
 
   const features = [
-    {
-      label: 'ZEN MODE SUNRISE',
-      badge: null,
-      icon: <Sun className="w-8 h-8 text-amber-300" />,
-      bg: 'from-violet-600/70 to-indigo-800/90',
-    },
-    {
-      label: 'HARD MODE APOCALYPSE',
-      badge: null,
-      icon: <Skull className="w-8 h-8 text-rose-300" />,
-      bg: 'from-rose-700/70 to-purple-900/90',
-    },
-    {
-      label: 'NO POPUP ADS',
-      badge: null,
-      icon: <Ban className="w-8 h-8 text-rose-400" />,
-      bg: 'from-slate-600/70 to-slate-900/90',
-    },
     {
       label: 'BONUS 1000 TRIS',
       badge: null,
@@ -145,12 +123,6 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
       badge: 'NEW!',
       icon: <QuadIcon className="w-9 h-9" />,
       bg: 'from-rose-700/70 to-indigo-950/90',
-    },
-    {
-      label: 'MYSTERY BOX AD FREE',
-      badge: 'NEW!',
-      icon: <Gift className="w-8 h-8 text-cyan-300" />,
-      bg: 'from-cyan-700/70 to-slate-900/90',
     },
   ];
 
@@ -200,15 +172,15 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
 
         <button
           type="button"
-          disabled={owned}
-          onClick={onClaim}
+          disabled
+
           className={`w-full min-h-[46px] rounded-full border-2 font-condensed text-xl font-extrabold tracking-wider uppercase shadow-xl transition ${
             owned
               ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200 cursor-default'
               : 'bg-gradient-to-b from-[#9c7dd1] to-[#684b9e] hover:from-[#ad8ee3] hover:to-[#7857b5] border-white/80 text-white active:scale-95 cursor-pointer'
           }`}
         >
-          {owned ? 'PREMIUM ACTIVE' : '199.00'}
+          {owned ? 'PREMIUM ACTIVE' : 'PURCHASES OFFLINE'}
         </button>
       </div>
     </div>

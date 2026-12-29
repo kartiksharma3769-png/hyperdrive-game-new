@@ -1,3 +1,4 @@
+import { dailyRecord } from './game/progression';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { CyberSoundEngine } from './audio/CyberSoundEngine';
@@ -6,7 +7,7 @@ import { HudOverlay } from './components/HudOverlay';
 import { LoadingScreen } from './components/LoadingScreen';
 import { MobileLobbyShell } from './components/MobileLobbyShell';
 import { PauseModal } from './components/PauseModal';
-import { PlayStoreModal } from './components/PlayStoreModal';
+import { PilotVault } from './components/PilotVault';
 import { PremiumModal, StarterPackModal } from './components/PackModals';
 import { ReviveModal } from './components/ReviveModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -122,7 +123,7 @@ export default function App() {
   const [muted, setMuted] = useState(false);
 
   const [introPhase, setIntroPhase] = useState<BootPhase>(() => {
-    if (typeof window !== 'undefined') {
+    if (import.meta.env.DEV && typeof window !== 'undefined') {
       const auto = new URLSearchParams(window.location.search).get('autostart');
       if (
         auto === '1' ||
@@ -150,7 +151,7 @@ export default function App() {
     gameMode: GameMode;
     pinned?: boolean;
   } | null>(() => {
-    if (typeof window !== 'undefined') {
+    if (import.meta.env.DEV && typeof window !== 'undefined') {
       const auto = new URLSearchParams(window.location.search).get('autostart');
       if (auto === 'launch') {
         return { progress: 64, fadingOut: false, gameMode: 'ENDLESS', pinned: true };
@@ -171,7 +172,7 @@ export default function App() {
   const [starterPackOpen, setStarterPackOpen] = useState(false);
   const [premiumOpen, setPremiumOpen] = useState(false);
   const [initialCustomizeCategory, setInitialCustomizeCategory] = useState<'TRAIL' | null>(null);
-  const [playStoreOpen, setPlayStoreOpen] = useState(false);
+  const [vaultOpen, setVaultOpen] = useState(false);
   const [lastMysteryResult, setLastMysteryResult] = useState<string | null>(null);
   const [contextLost, setContextLost] = useState(false);
 
@@ -226,15 +227,13 @@ export default function App() {
 
   const commitProfile = useCallback(
     (updater: (prev: PlayerProfile) => PlayerProfile) => {
-      setProfile((prev) => {
-        const next = updater(prev);
-        profileRef.current = next;
-        saveProfile(next);
-        engineRef.current?.updateProfile(next);
-        return next;
-      });
+      const next = updater(profileRef.current);
+      profileRef.current = next;
+      setProfile(next);
+      if (!saveProfile(next)) showToast('Storage unavailable · progress is temporary');
+      engineRef.current?.updateProfile(next);
     },
-    [],
+    [showToast],
   );
 
   // Sync Splash timer -> Privacy Policy (first launch) or Starter Challenge / Lobby
@@ -242,7 +241,7 @@ export default function App() {
     if (introPhase !== 'SPLASH') return;
     if (typeof window !== 'undefined') {
       const auto = new URLSearchParams(window.location.search).get('autostart');
-      if (auto === 'splash') return;
+      if (import.meta.env.DEV && auto === 'splash') return;
     }
     const t = window.setTimeout(() => {
       const cur = profileRef.current;
@@ -359,7 +358,9 @@ export default function App() {
           contracts: nextContracts,
         };
         profileRef.current = nextProfile;
-        setProfile(nextProfile);
+        // HUD telemetry already refreshes during flight. Keep intermediate
+        // distance ticks out of React until a reward or a change of mode.
+        if (type !== 'distance' || completedReward > 0) setProfile(nextProfile);
 
         if (completedReward > 0) {
           saveProfile(nextProfile);
@@ -371,7 +372,7 @@ export default function App() {
         }
         engineRef.current?.updateProfile(nextProfile);
       },
-      onRunComplete: ({ score, distance, runCredits, runTris, xpEarned, isNewRecord }) => {
+      onRunComplete: ({ gameMode, seed, score, distance, runCredits, runTris, xpEarned, isNewRecord }) => {
         const today = getDailySeedKey();
         commitProfile((prev) => {
           const isFirstRun = (prev.totalRuns || 0) === 0;
@@ -391,9 +392,7 @@ export default function App() {
             streakCount: (prev.streakCount || 0) + 1,
             shipRuns: { ...prev.shipRuns, [activeShip]: prevShipRuns + 1 },
             highScore: isNewRecord ? score : prev.highScore,
-            dailyBestDate: today,
-            dailyBestScore:
-              prev.dailyBestDate === today ? Math.max(prev.dailyBestScore, score) : score,
+            ...dailyRecord(prev, gameMode, seed, today, score),
             starterChallengeDone: true,
           };
         });
@@ -410,7 +409,7 @@ export default function App() {
 
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
-      const auto = params.get('autostart');
+      const auto = import.meta.env.DEV ? params.get('autostart') : null;
       if (auto === '1') {
         engine.setMenuView('MAIN');
         engine.startGame({ skipIntro: true });
@@ -490,6 +489,7 @@ export default function App() {
 
   const handleLaunchGame = useCallback(() => {
     if (launchActiveRef.current) return;
+    launchActiveRef.current = true;
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
@@ -536,7 +536,10 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       const code = e.code;
       const engine = engineRef.current;
-      if (!engine || launchActiveRef.current) return;
+      if (!engine || launchActiveRef.current || e.repeat) return;
+      if (vaultOpen && code !== 'Escape') return;
+      if ((storeOpen || premiumOpen || starterPackOpen || settingsOpen) && code !== 'Escape') return;
+      if (e.target instanceof HTMLButtonElement && (code === 'Enter' || code === 'Space')) return;
 
       if (introPhase === 'SPLASH' && (code === 'Enter' || code === 'Space')) {
         e.preventDefault();
@@ -550,7 +553,7 @@ export default function App() {
         introPhase === 'DONE' &&
         lobbyTab === 'LOBBY' &&
         !settingsOpen &&
-        !playStoreOpen
+        !vaultOpen
       ) {
         e.preventDefault();
         handleLaunchGame();
@@ -559,7 +562,10 @@ export default function App() {
 
       if (code === 'ArrowLeft' || code === 'KeyA') engine.setKey('left', true);
       if (code === 'ArrowRight' || code === 'KeyD') engine.setKey('right', true);
-      if (code === 'ShiftLeft' || code === 'ShiftRight') engine.setKey('nitro', true);
+      if (code === 'ShiftLeft' || code === 'ShiftRight') {
+        if (profileRef.current.nitroToggleMode) engine.toggleNitroLatch();
+        else engine.setKey('nitro', true);
+      }
       if (code === 'KeyQ') engine.triggerEmergencyPortal();
       if (code === 'KeyC') {
         const nextCam = engine.cycleCamera();
@@ -575,8 +581,8 @@ export default function App() {
           setStoreNeededTris(null);
         } else if (settingsOpen) {
           setSettingsOpen(false);
-        } else if (playStoreOpen) {
-          setPlayStoreOpen(false);
+        } else if (vaultOpen) {
+          setVaultOpen(false);
         } else if (telemetry.mode === 'REVIVE_PROMPT') {
           engine.skipRevive();
         } else if (telemetry.mode === 'PLAYING') {
@@ -603,6 +609,7 @@ export default function App() {
       engine.setKey('right', false);
       engine.setKey('nitro', false);
       engine.setAnalogSteer(0);
+      if (document.hidden) engine.pauseGame();
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -620,7 +627,7 @@ export default function App() {
     handleLaunchGame,
     introPhase,
     lobbyTab,
-    playStoreOpen,
+    vaultOpen,
     premiumOpen,
     settingsOpen,
     starterPackOpen,
@@ -705,6 +712,7 @@ export default function App() {
         }));
       }
     }
+    commitProfile(prev => prev);
     setLobbyTab('LOBBY');
     setPreviewShipId(profileRef.current.selectedShip);
     engineRef.current?.returnToMenu('MAIN');
@@ -891,14 +899,6 @@ export default function App() {
     showToast('SPIKE TRAILS UNLOCKED (-30%)!');
   };
 
-  const handleUnlockDoubleTris = () => {
-    soundRef.current?.init();
-    if (profileRef.current.doubleTris) return;
-    commitProfile((prev) => ({ ...prev, doubleTris: true }));
-    soundRef.current?.playPickup('buy');
-    showToast('2X TRIS COLLECTED ACTIVATED!');
-  };
-
   const handleTradeQuadsForTris = (quadCost: number, trisGain: number) => {
     soundRef.current?.init();
     if (profileRef.current.reviveGems < quadCost) {
@@ -914,17 +914,7 @@ export default function App() {
     showToast(`+${trisGain.toLocaleString()} TRIS ADDED!`);
   };
 
-  const handleGrantTrisPack = (trisAmount: number, label: string) => {
-    soundRef.current?.init();
-    commitProfile((prev) => ({
-      ...prev,
-      totalTris: prev.totalTris + trisAmount,
-    }));
-    soundRef.current?.playPickup('buy');
-    showToast(`ADDED ${label}!`);
-  };
-
-  const handleWatchAdForQuad = () => {
+  const handleDailyQuad = () => {
     soundRef.current?.init();
     const today = getDailySeedKey();
     const left = getDailyFreeQuadsRemaining(
@@ -944,49 +934,6 @@ export default function App() {
     }));
     soundRef.current?.playPickup('buy');
     showToast('+1 QUAD ADDED!');
-  };
-
-  const handleGrantQuadsPack = (quadAmount: number, label: string) => {
-    soundRef.current?.init();
-    commitProfile((prev) => ({
-      ...prev,
-      reviveGems: prev.reviveGems + quadAmount,
-    }));
-    soundRef.current?.playPickup('buy');
-    showToast(`ADDED ${label}!`);
-  };
-
-  const handleClaimStarterPack = () => {
-    soundRef.current?.init();
-    if (profileRef.current.starterPackClaimed) return;
-    commitProfile((prev) => ({
-      ...prev,
-      starterPackClaimed: true,
-      totalTris: prev.totalTris + 5000,
-      reviveGems: prev.reviveGems + 15,
-      unlockedTrails: prev.unlockedTrails.includes('PLASMA')
-        ? prev.unlockedTrails
-        : [...prev.unlockedTrails, 'PLASMA'],
-      selectedTrail: 'PLASMA',
-    }));
-    engineRef.current?.setTrail('PLASMA');
-    soundRef.current?.playPickup('buy');
-    setStarterPackOpen(false);
-    showToast('STARTER PACK UNLOCKED (+5,000 TRIS · +15 QUADS · PLASMA)!');
-  };
-
-  const handleClaimPremium = () => {
-    soundRef.current?.init();
-    if (profileRef.current.isPremium) return;
-    commitProfile((prev) => ({
-      ...prev,
-      isPremium: true,
-      totalTris: prev.totalTris + 1000,
-      reviveGems: prev.reviveGems + 20,
-    }));
-    soundRef.current?.playPickup('buy');
-    setPremiumOpen(false);
-    showToast('VIP PREMIUM UNLOCKED (+1,000 TRIS · +20 QUADS)!');
   };
 
   const handleChangeMusicVolume = (vol: number) => {
@@ -1220,7 +1167,8 @@ export default function App() {
 
   const handleClaimInstantGrant = () => {
     soundRef.current?.init();
-    commitProfile((prev) => ({ ...prev, credits: prev.credits + 2500 }));
+    if (profileRef.current.grantClaimed) return;
+    commitProfile((prev) => ({ ...prev, grantClaimed: true, credits: prev.credits + 2500 }));
     soundRef.current?.playPickup('buy');
     triggerHaptic(profile.haptics, 20);
     showToast('+₡ 2,500 SOLAR GRANT ADDED!');
@@ -1229,7 +1177,7 @@ export default function App() {
   const handleClaimDailyCrate = () => {
     soundRef.current?.init();
     const nowDay = Math.floor(Date.now() / (1000 * 60 * 60 * 24));
-    if (profile.lastDailyClaim === nowDay) {
+    if (profileRef.current.lastDailyClaim >= nowDay) {
       showToast('DAILY STIPEND ALREADY CLAIMED TODAY');
       return;
     }
@@ -1260,30 +1208,24 @@ export default function App() {
     showToast('+1 REVIVE GEM ADDED!');
   };
 
-  const handleReviveWithAd = () => {
-    soundRef.current?.init();
-    engineRef.current?.reviveRun();
-  };
-
   const handleReviveWithGem = () => {
     soundRef.current?.init();
     if (profileRef.current.reviveGems < 1) {
       showToast(`NO GEMS — TAP + TO GET 1 FOR ₡ ${GEM_CREDIT_COST}`);
       return;
     }
-    commitProfile((prev) => ({
-      ...prev,
-      reviveGems: Math.max(0, prev.reviveGems - 1),
-    }));
-    engineRef.current?.reviveRun();
+    if (!engineRef.current?.reviveRun()) return;
+    commitProfile((prev) => ({ ...prev, reviveGems: prev.reviveGems - 1 }));
   };
 
   const handleOpenMysteryPod = () => {
     soundRef.current?.init();
-    if (profile.credits < 500) {
-      showToast('NEED ₡ 500 — CLAIM FREE RESEARCH GRANT ABOVE!');
+    if (profileRef.current.credits < 500) {
+      showToast('NEED ₡ 500 · EARN CREDITS IN FLIGHT');
       return;
     }
+    const day = getDailySeedKey();
+    if (profileRef.current.lastPod === day) return;
     const roll = Math.random();
     let prize = 950;
     let rewardText = 'SUPPLY POD OPENED: +₡ 950 CREDITS!';
@@ -1296,6 +1238,7 @@ export default function App() {
     }
     commitProfile((prev) => ({
       ...prev,
+      lastPod: day,
       credits: prev.credits - 500 + prize,
     }));
     soundRef.current?.playPickup('portal');
@@ -1502,18 +1445,11 @@ export default function App() {
           onToggleMute={handleToggleMute}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenStore={handleOpenStore}
-          onOpenPremium={() => setPremiumOpen(true)}
           onOpenStarterPack={() => setStarterPackOpen(true)}
-          onOpenPlayStore={() => setPlayStoreOpen(true)}
+          onOpenVault={() => setVaultOpen(true)}
           onLaunchGame={handleLaunchGame}
           onCycleHangarCamera={() => engineRef.current?.cycleHangarCameraPreset()}
           onBuyGem={handleBuyReviveGem}
-          onDismissPromo={(id) =>
-            commitProfile((prev) => ({
-              ...prev,
-              dismissedPromos: [...(prev.dismissedPromos || []), id],
-            }))
-          }
           onPreviewShip={handlePreviewShip}
           onResetPreviewToSelected={handleResetPreviewToSelected}
           onPreviewTrail={handlePreviewTrail}
@@ -1559,7 +1495,6 @@ export default function App() {
         visible={telemetry.mode === 'REVIVE_PROMPT'}
         profile={profile}
         compactLandscape={compactLandscape}
-        onReviveWithAd={handleReviveWithAd}
         onReviveWithGem={handleReviveWithGem}
         onBuyGem={handleBuyReviveGem}
         onSkip={() => engineRef.current?.skipRevive()}
@@ -1618,11 +1553,8 @@ export default function App() {
         onOpenStarterPack={() => setStarterPackOpen(true)}
         onOpenPremium={() => setPremiumOpen(true)}
         onBuySpikeTrailOffer={handleBuySpikeTrailOffer}
-        onUnlockDoubleTris={handleUnlockDoubleTris}
         onTradeQuadsForTris={handleTradeQuadsForTris}
-        onGrantTrisPack={handleGrantTrisPack}
-        onWatchAdForQuad={handleWatchAdForQuad}
-        onGrantQuadsPack={handleGrantQuadsPack}
+        onDailyQuad={handleDailyQuad}
       />
 
       {/* Starter Pack! Popup */}
@@ -1630,7 +1562,6 @@ export default function App() {
         open={starterPackOpen}
         owned={profile.starterPackClaimed}
         onClose={() => setStarterPackOpen(false)}
-        onClaim={handleClaimStarterPack}
       />
 
       {/* Go Premium! Popup */}
@@ -1638,15 +1569,9 @@ export default function App() {
         open={premiumOpen}
         owned={profile.isPremium}
         onClose={() => setPremiumOpen(false)}
-        onClaim={handleClaimPremium}
       />
 
-      {/* Android APK / iOS Build Kit */}
-      <PlayStoreModal
-        open={playStoreOpen}
-        onClose={() => setPlayStoreOpen(false)}
-        onCopySuccess={() => showToast('CAPACITOR BUILD COMMANDS COPIED!')}
-      />
+      {vaultOpen && <PilotVault profile={profile} onClose={() => setVaultOpen(false)} />}
 
       {/* Full-Screen Pre-Flight Launch Loading Screen (Lobby -> Active Run / Retry) */}
       {launchLoading && (() => {

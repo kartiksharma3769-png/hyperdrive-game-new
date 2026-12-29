@@ -1,6 +1,6 @@
 import React from 'react';
 import { Crown, Gift, PlaySquare, Sparkles, X } from 'lucide-react';
-import { getDailyFreeQuadsRemaining, getOfferCountdownLabel } from '../game/rules';
+import { getDailyFreeQuadsRemaining } from '../game/rules';
 import { getDailySeedKey } from '../game/rules';
 import type { PlayerProfile } from '../types/game';
 
@@ -13,11 +13,8 @@ interface StoreModalProps {
   onOpenStarterPack: () => void;
   onOpenPremium: () => void;
   onBuySpikeTrailOffer: () => void;
-  onUnlockDoubleTris: () => void;
   onTradeQuadsForTris: (quadCost: number, trisGain: number) => void;
-  onGrantTrisPack: (trisAmount: number, label: string) => void;
-  onWatchAdForQuad: () => void;
-  onGrantQuadsPack: (quadAmount: number, label: string) => void;
+  onDailyQuad: () => void;
 }
 
 const QuadIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
@@ -38,19 +35,19 @@ const TriIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) =>
 );
 
 const TRIS_PACKS = [
-  { amount: 2000, price: '100.00', popular: false, stacks: 2 },
-  { amount: 5500, price: '200.00', popular: false, stacks: 3 },
-  { amount: 12000, price: '400.00', popular: true, stacks: 4 },
-  { amount: 30000, price: '800.00', popular: false, stacks: 5 },
+  { amount: 2000, popular: false, stacks: 2 },
+  { amount: 5500, popular: false, stacks: 3 },
+  { amount: 12000, popular: false, stacks: 4 },
+  { amount: 30000, popular: false, stacks: 5 },
 ];
 
 const QUADS_PACKS = [
-  { amount: 10, price: '99.00', popular: false },
-  { amount: 25, price: '200.00', popular: false },
-  { amount: 55, price: '400.00', popular: false },
-  { amount: 125, price: '800.00', popular: true },
-  { amount: 350, price: '2,000.00', popular: false },
-  { amount: 800, price: '4,000.00', popular: false },
+  { amount: 10, popular: false },
+  { amount: 25, popular: false },
+  { amount: 55, popular: false },
+  { amount: 125, popular: false },
+  { amount: 350, popular: false },
+  { amount: 800, popular: false },
 ];
 
 export const StoreModal: React.FC<StoreModalProps> = ({
@@ -62,11 +59,8 @@ export const StoreModal: React.FC<StoreModalProps> = ({
   onOpenStarterPack,
   onOpenPremium,
   onBuySpikeTrailOffer,
-  onUnlockDoubleTris,
   onTradeQuadsForTris,
-  onGrantTrisPack,
-  onWatchAdForQuad,
-  onGrantQuadsPack,
+  onDailyQuad,
 }) => {
   if (!open) return null;
 
@@ -77,7 +71,7 @@ export const StoreModal: React.FC<StoreModalProps> = ({
     today,
   );
   const spikeOwned = profile.unlockedTrails.includes('SPIKE');
-  const countdown = getOfferCountdownLabel(Date.now());
+
 
   return (
     <div
@@ -167,7 +161,7 @@ export const StoreModal: React.FC<StoreModalProps> = ({
                   <Sparkles className="w-6 h-6 text-slate-700" />
                 </div>
                 <div className="text-[10px] text-rose-200 font-bold mb-1.5 leading-tight">
-                  {spikeOwned ? 'UNLOCKED' : countdown}
+                  {spikeOwned ? 'UNLOCKED' : 'TRAIL DEAL'}
                 </div>
                 <button
                   type="button"
@@ -215,7 +209,7 @@ export const StoreModal: React.FC<StoreModalProps> = ({
                       : 'bg-gradient-to-b from-[#9c7dd1] to-[#684b9e] hover:from-[#ad8ee3] hover:to-[#7857b5] border-white/70 text-white'
                   }`}
                 >
-                  {profile.starterPackClaimed ? 'OWNED' : '110.00'}
+                  {profile.starterPackClaimed ? 'OWNED' : 'OFFLINE'}
                 </button>
               </div>
 
@@ -226,7 +220,7 @@ export const StoreModal: React.FC<StoreModalProps> = ({
                     PREMIUM
                   </div>
                   <div className="text-[9px] font-bold text-amber-200 leading-tight mt-0.5">
-                    No ads + all modes
+                    Purchases unavailable
                   </div>
                 </div>
                 <div className="my-2 w-14 h-12 rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 border-2 border-amber-100 flex flex-col items-center justify-center shadow">
@@ -244,7 +238,7 @@ export const StoreModal: React.FC<StoreModalProps> = ({
                       : 'bg-gradient-to-b from-[#9c7dd1] to-[#684b9e] hover:from-[#ad8ee3] hover:to-[#7857b5] border-white/70 text-white'
                   }`}
                 >
-                  {profile.isPremium ? 'VIP ACTIVE' : '199.00'}
+                  {profile.isPremium ? 'VIP ACTIVE' : 'OFFLINE'}
                 </button>
               </div>
 
@@ -260,15 +254,15 @@ export const StoreModal: React.FC<StoreModalProps> = ({
                 </div>
                 <button
                   type="button"
-                  disabled={profile.doubleTris}
-                  onClick={onUnlockDoubleTris}
+
+                  disabled
                   className={`w-full min-h-[34px] rounded-full border font-condensed text-sm font-extrabold shadow transition ${
                     profile.doubleTris
                       ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-200 cursor-default'
                       : 'bg-gradient-to-b from-[#9c7dd1] to-[#684b9e] hover:from-[#ad8ee3] hover:to-[#7857b5] border-white/70 text-white active:scale-95 cursor-pointer'
                   }`}
                 >
-                  {profile.doubleTris ? 'ACTIVE' : '200.00'}
+                  {profile.doubleTris ? 'ACTIVE' : 'OFFLINE'}
                 </button>
               </div>
             </div>
@@ -327,10 +321,10 @@ export const StoreModal: React.FC<StoreModalProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={() => onGrantTrisPack(pack.amount, `${pack.amount} Tris`)}
+                    disabled
                     className="w-full min-h-[34px] rounded-full bg-gradient-to-b from-[#896cc4] to-[#56408c] hover:from-[#9c80d6] hover:to-[#664da1] border border-white/70 text-white font-condensed text-sm font-extrabold shadow active:scale-95 cursor-pointer"
                   >
-                    {pack.price}
+                    OFFLINE
                   </button>
                 </div>
               ))}
@@ -347,7 +341,7 @@ export const StoreModal: React.FC<StoreModalProps> = ({
                 compactLandscape ? 'grid-cols-4' : 'grid-cols-2 sm:grid-cols-4 gap-2.5'
               }`}
             >
-              {/* Free Daily Watch Ad for 1 Quad */}
+              {/* Daily allowance for 1 Quad */}
               <div className="relative rounded-2xl bg-gradient-to-b from-[#8a2e52] to-[#521b36] border-2 border-rose-400/70 p-2.5 flex flex-col justify-between items-center text-center shadow-lg">
                 <span className="absolute -top-2.5 px-2.5 py-0.5 rounded-full bg-rose-600 border border-white/70 text-[9px] font-extrabold text-white uppercase">
                   {freeQuadsLeft} left today
@@ -359,14 +353,14 @@ export const StoreModal: React.FC<StoreModalProps> = ({
                 <button
                   type="button"
                   disabled={freeQuadsLeft <= 0}
-                  onClick={onWatchAdForQuad}
+                  onClick={onDailyQuad}
                   className={`w-full min-h-[34px] rounded-full border font-condensed text-xs font-extrabold flex items-center justify-center gap-1 shadow transition ${
                     freeQuadsLeft <= 0
                       ? 'bg-slate-800/70 border-slate-600 text-slate-400 cursor-not-allowed'
                       : 'bg-gradient-to-b from-[#9c7dd1] to-[#684b9e] hover:from-[#ad8ee3] hover:to-[#7857b5] border-white/70 text-white active:scale-95 cursor-pointer'
                   }`}
                 >
-                  <span>WATCH AD</span>
+                  <span>CLAIM FREE</span>
                   <PlaySquare className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -390,10 +384,10 @@ export const StoreModal: React.FC<StoreModalProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={() => onGrantQuadsPack(pack.amount, `${pack.amount} Quads`)}
+                    disabled
                     className="w-full min-h-[34px] rounded-full bg-gradient-to-b from-[#9c7dd1] to-[#684b9e] hover:from-[#ad8ee3] hover:to-[#7857b5] border border-white/70 text-white font-condensed text-sm font-extrabold shadow active:scale-95 cursor-pointer"
                   >
-                    {pack.price}
+                    OFFLINE
                   </button>
                 </div>
               ))}

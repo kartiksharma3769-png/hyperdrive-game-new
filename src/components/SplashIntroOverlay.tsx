@@ -27,7 +27,7 @@ export const SplashIntroOverlay: React.FC<SplashIntroOverlayProps> = ({
   useEffect(() => {
     if (phase !== 'SPLASH') return;
     const isPinned =
-      typeof window !== 'undefined' &&
+      import.meta.env.DEV && typeof window !== 'undefined' &&
       new URLSearchParams(window.location.search).get('autostart') === 'splash';
     if (isPinned) {
       setLoadProgress(68);
@@ -128,7 +128,7 @@ export const SplashIntroOverlay: React.FC<SplashIntroOverlayProps> = ({
               {policyExpanded && (
                 <div className="mt-1.5 p-2.5 rounded-xl bg-[#0e1428] border border-[#2c3b66] text-[11px] text-slate-300 space-y-1 leading-relaxed">
                   <p>
-                    HYPERDRIVE: INFINITE does not sell, share, or transmit your personal contacts, location, or media files. Game settings, ship progression, and currency balances reside exclusively in local browser storage and can be cleared anytime from your device settings.
+                    HYPERDRIVE: INFINITE does not sell, share, or transmit your personal contacts, location, or media files. Game settings, ship progression, and currency balances are saved locally. Optional Pilot Vault backups send your game profile to the game server. Daily score publishing is separate. Delete each backup using its private key.
                   </p>
                   <p>
                     By tapping Accept &amp; Continue, you agree to local save-state storage and standard arcade gameplay terms.

@@ -387,8 +387,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </button>
                   {privacyOpen && (
                     <p className="text-[11px] text-slate-400 leading-relaxed mt-1">
-                      Ships, unlocks, scores, and settings are stored strictly on-device in local
-                      storage. No personal data is collected or transmitted externally.
+                      Ships, unlocks, scores, and settings are stored by default in local
+                      storage. Optional Pilot Vault snapshots are uploaded on request and can be deleted with the backup key. Local resets do not delete server copies.
                     </p>
                   )}
                 </div>
