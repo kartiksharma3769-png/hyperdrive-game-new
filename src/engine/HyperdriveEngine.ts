@@ -1,5 +1,7 @@
-import {panelMap,orbitalSky} from './artDirection';
-import {intersectsTunnel, passBonus} from '../game/progression';
+import { TriBatch } from './triBatch';
+import { FlightWorld, landscapes } from './flightWorld';
+import { softDisc, panelMap, orbitalSky, lightFacades, lightSurface } from './artDirection';
+import { intersectsTunnel, passBonus } from '../game/progression';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CyberSoundEngine } from '../audio/CyberSoundEngine';
@@ -211,7 +213,14 @@ export class HyperdriveEngine {
   private dustGeo: THREE.BufferGeometry;
   private dustField: THREE.Points;
   private introHouseGroup!: THREE.Group;
-  private skyRings: THREE.Mesh[] = [];
+  private readonly world = new FlightWorld();
+  private readonly accent = new THREE.Color(0x60efff);
+  private readonly accentTarget = new THREE.Color();
+  private readonly sunTint = new THREE.Color();
+  private sceneryRandom = createSeededRng('flight');
+  private readonly blockTransforms = new WeakMap<THREE.Group, THREE.Matrix4[]>();
+  private readonly instanceTransform = new THREE.Matrix4();
+  private blocks!: THREE.InstancedMesh;
   private introContrails: THREE.Mesh[] = [];
   private contrailTex: THREE.CanvasTexture | null = null;
 
@@ -229,11 +238,6 @@ export class HyperdriveEngine {
     metalness: 0.04,
     roughness: 0.90,
     flatShading: true,
-  });
-  private readonly obstacleEdgeMat = new THREE.LineBasicMaterial({
-    color: 0x55ccff,
-    transparent: true,
-    opacity: 0.30,
   });
   private readonly obstacleAccentMat = new THREE.MeshBasicMaterial({ color: 0xff9e00 });
   private readonly laserBeamMat = new THREE.MeshBasicMaterial({ color: 0xff2a55 });
@@ -255,58 +259,15 @@ export class HyperdriveEngine {
     opacity: 0.34,
     depthWrite: false,
   });
-  private readonly triMat = new THREE.MeshBasicMaterial({
-    color: 0x2ee4ff,
-    transparent: true,
-    opacity: 0.42,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-  private readonly triEdgeMat = new THREE.LineBasicMaterial({
-    color: 0x8ef7ff,
-    transparent: true,
-    opacity: 1.0,
-  });
-  private readonly triEdgeOuterMat = new THREE.MeshBasicMaterial({
-    color: 0x22d8ff,
-    transparent: true,
-    opacity: 0.22,
+  private readonly triBatch = new TriBatch();
+  private readonly glowMap = softDisc();
+  private readonly nozzleMaterial = new THREE.SpriteMaterial({
+    map: this.glowMap,
     blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-  private readonly triHaloMat = new THREE.MeshBasicMaterial({
-    color: 0xf4ffff,
     transparent: true,
-    opacity: 0.92,
-    side: THREE.DoubleSide,
     depthWrite: false,
   });
-  private readonly triOuterGlowMat = new THREE.MeshBasicMaterial({
-    color: 0x45e8ff,
-    transparent: true,
-    opacity: 0.28,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-  private readonly skyRingMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0.94,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-    fog: false,
-  });
-  private readonly skyRingGlowMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0.32,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-    fog: false,
-  });
+  private readonly nozzleGlows: THREE.Sprite[] = [];
   private readonly boostMat = new THREE.MeshBasicMaterial({ color: 0xffd000 });
   private readonly jumpItemMat = new THREE.MeshBasicMaterial({ color: 0x10b981 });
   private readonly shieldItemMat = new THREE.MeshBasicMaterial({
@@ -319,12 +280,6 @@ export class HyperdriveEngine {
 
   // Shared immutable geometries (ZERO runtime CPU allocation, EdgesGeometry, or GPU buffer churn)
   private readonly unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
-  private readonly unitBoxEdgeGeo = new THREE.EdgesGeometry(this.unitBoxGeo);
-  private readonly triPrismGeo = new THREE.ConeGeometry(1.42, 2.48, 3);
-  private readonly triPrismEdgeGeo = new THREE.EdgesGeometry(this.triPrismGeo);
-  private readonly triOuterGlowGeo = new THREE.ConeGeometry(1.52, 2.66, 3);
-  private readonly triHaloRingGeo = new THREE.RingGeometry(1.56, 1.84, 28);
-  private readonly triHaloGlowGeo = new THREE.RingGeometry(1.42, 2.08, 28);
   private readonly boostRingGeo = new THREE.TorusGeometry(1.55, 0.16, 6, 14);
   private readonly boostCoreGeo = new THREE.OctahedronGeometry(0.65, 0);
   private readonly jumpArrowGeo = new THREE.ConeGeometry(0.72, 1.45, 4);
@@ -540,6 +495,9 @@ export class HyperdriveEngine {
         uHorizonColor: { value: new THREE.Color(0xe8d5b8) },
         uSunGlowColor: { value: new THREE.Color(0xffe082) },
         uSunGlowStrength: { value: 1.0 },
+        uFlightTime: { value: 0 },
+        uMist: { value: 0 },
+        uEclipse: { value: 0 },
         uSunDir: { value: new THREE.Vector3(0, 0.14, -1).normalize() },
       },
       vertexShader: `
@@ -556,11 +514,14 @@ export class HyperdriveEngine {
         uniform vec3 uSunGlowColor;
         uniform float uSunGlowStrength;
         uniform vec3 uSunDir;
+        uniform float uFlightTime;
+        uniform float uMist;
+        uniform float uEclipse;
         varying vec3 vWorldDir;
         void main() {
           vec3 dir = normalize(vWorldDir);
           float h = clamp(dir.y, 0.0, 1.0);
-          float skyCurve = pow(h, 0.42);
+          float skyCurve = 1.-exp(-max(0.,h)*5.6);
           vec3 col = mix(uHorizonColor, uZenithColor, skyCurve);
           float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
           float sunHaze = pow(sunDot, 5.0) * 0.42 + pow(sunDot, 36.0) * 0.65;
@@ -760,11 +721,12 @@ export class HyperdriveEngine {
 
     // Soft Ground Contact Shadow beneath Player Solar Craft
     this.contactShadow = new THREE.Mesh(
-      new THREE.CircleGeometry(1.85, 24),
+      new THREE.PlaneGeometry(6.5, 5.1),
       new THREE.MeshBasicMaterial({
-        color: 0x0f172a,
+        color: 0x030714,
+        map: this.glowMap,
         transparent: true,
-        opacity: 0.32,
+        opacity: 0.77,
         depthWrite: false,
       }),
     );
@@ -793,21 +755,14 @@ export class HyperdriveEngine {
     this.introHouseGroup.visible = false;
     this.scene.add(this.introHouseGroup);
 
-    // Floating luminous solid-white sky rings / portals spanning left, center, and right skyline
-    const skyRingGeo = new THREE.RingGeometry(18, 25.5, 48);
-    const skyRingGlowGeo = new THREE.RingGeometry(13.5, 30.5, 48);
-    const ringOffsetsX = [-24, 62, -135, 148, -72, 18];
-    for (let r = 0; r < ringOffsetsX.length; r++) {
-      const ring = new THREE.Mesh(skyRingGeo, this.skyRingMat);
-      const glow = new THREE.Mesh(skyRingGlowGeo, this.skyRingGlowMat);
-      glow.position.z = 0.02;
-      ring.add(glow);
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.set(ringOffsetsX[r], 12 + (r % 3) * 5, -150 - r * 54);
-      ring.visible = false;
-      this.scene.add(ring);
-      this.skyRings.push(ring);
-    }
+    // One GPU draw for all solid architectural blocks. Moving props retain local colliders.
+    this.blocks = new THREE.InstancedMesh(this.unitBoxGeo, this.obstacleMat, 256);
+    this.blocks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.blocks.frustumCulled = false;
+    this.blocks.count = 0;
+    lightFacades(this.obstacleMat, this.accent);
+    lightSurface(this.groundMat, this.accent, this.sunTint);
+    this.scene.add(this.world.root, this.blocks, this.triBatch.root);
 
     // Soft feathered white atmospheric vapor contrails behind the wingtips
     const contrailCanvas = document.createElement('canvas');
@@ -957,8 +912,47 @@ export class HyperdriveEngine {
     this.frameId = window.setTimeout(poll, 5);
   }
 
+  private updateNozzles(): void {
+    const plumes = this.shipParts.plumes;
+    const enabled = this.profile.bloomEnabled && this.quality !== 'LOW' && this.playerGroup.visible;
+    if (enabled) {
+      this.nozzleMaterial.color.copy(this.shipMaterials.burnerGlowMat.color);
+      this.nozzleMaterial.opacity = this.mode === 'MENU' ? 0.54 : 0.82;
+    }
+    while (this.nozzleGlows.length < plumes.length) {
+      const flare = new THREE.Sprite(this.nozzleMaterial);
+      this.nozzleGlows.push(flare);
+    }
+    for (let i = 0; i < this.nozzleGlows.length; i++) {
+      const glow = this.nozzleGlows[i];
+      const plume = plumes[i];
+      glow.visible = enabled && !!plume;
+      if (!glow.visible) continue;
+      if (glow.parent !== plume.parent) plume.parent?.add(glow);
+      glow.position.copy(plume.position);
+      glow.position.z += 0.24;
+      glow.scale.setScalar(0.88 + 0.46 * plume.scale.y);
+    }
+  }
+
   private renderFrame(): void {
     if (this.contextLost || this.disposed) return;
+    this.triBatch.update(this.collectibles);
+    this.updateNozzles();
+    let count = 0;
+    for (const obstacle of this.obstacles) {
+      if (!obstacle.group.visible) continue;
+      const blocks = this.blockTransforms.get(obstacle.group);
+      if (!blocks) continue;
+      obstacle.group.updateMatrix();
+      for (const local of blocks) {
+        this.instanceTransform.multiplyMatrices(obstacle.group.matrix, local);
+        this.blocks.setMatrixAt(count++, this.instanceTransform);
+      }
+    }
+    this.blocks.count = count;
+    this.blocks.visible = count > 0;
+    if (count) this.blocks.instanceMatrix.needsUpdate = true;
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -1123,7 +1117,8 @@ export class HyperdriveEngine {
     this.sunGroup.visible = true;
     this.birdFlockGroup.visible = true;
     this.dustField.visible = true;
-    const showOutdoorScenery = !this.monochromeModeActive;
+    const showOutdoorScenery =
+      !this.monochromeModeActive && !this.inVoid && this.worldRevealProgress > 0.05;
     this.mountainRidges.forEach((m) => (m.visible = showOutdoorScenery));
     this.cloudClusters.forEach((c) => {
       c.group.visible = showOutdoorScenery;
@@ -1199,7 +1194,7 @@ export class HyperdriveEngine {
         c.group.visible = false;
         c.shadowMesh.visible = false;
       });
-      this.skyRings.forEach((r) => (r.visible = false));
+      this.world.root.visible = false;
       this.sunGroup.position.set(0, 74, -455);
       this.sunGroup.scale.setScalar(0.38);
       this.sunLight.position.set(36, 42, -160);
@@ -1299,11 +1294,17 @@ export class HyperdriveEngine {
     }
 
     const inTutorial = this.tutorialPhase !== 'DONE' && this.tutorialPhase !== 'NONE';
-    const { regionIndex } = resolveActiveSector(this.profile.selectedMap, this.distance);
+    const { map: activeMap, regionIndex } = resolveActiveSector(
+      this.profile.selectedMap,
+      this.distance,
+    );
 
     if (!inTutorial && regionIndex > this.lastRegionIndex) {
       this.lastRegionIndex = regionIndex;
-      const regionTitle = regionIndex >= 5 ? `REGION ${regionIndex} · LABYRINTH` : `REGION ${regionIndex}`;
+      const regionTitle =
+        this.gameMode === 'APOCALYPSE'
+          ? `APOCALYPSE · ${regionIndex}`
+          : `R${regionIndex} · ${activeMap.name}`;
       if (this.regionClean) {
         this.score += 1500 * this.multiplier;
         this.runCredits += 120;
@@ -1356,7 +1357,7 @@ export class HyperdriveEngine {
           }
         }
       }
-      if (!this.inShadow) {
+      if (!this.inShadow && !this.monochromeModeActive && this.worldRevealProgress > 0.05) {
         for (let i = 0; i < this.cloudClusters.length; i++) {
           const cl = this.cloudClusters[i];
           if (
@@ -1503,7 +1504,7 @@ export class HyperdriveEngine {
     this.shieldBubble.visible = this.invulnerableTimer > 0;
     this.shieldBubble.rotation.y += dt * 2.2;
 
-    this.scrollEnvironment(this.speed, dt);
+    this.scrollEnvironment(this.speed, dt, isBoosting);
 
     // Tutorial progression: STEER -> GREAT -> COLLECT_TRIS -> COMPLETE -> GENTLE_TIP -> DONE
     if (inTutorial) {
@@ -1890,7 +1891,7 @@ export class HyperdriveEngine {
     // Keep sky dome, terrain texture offset, ground, grid, sun, and light synced with shipX
     this.skyDome.position.set(this.shipX, 0, 0);
     const activeTex = this.monochromeModeActive ? this.monoTerrainTex : this.terrainTex;
-    activeTex.offset.x = (this.shipX / 1400) * 16;
+    activeTex.offset.x = (this.shipX / 1400) * activeTex.repeat.x;
     this.groundMesh.position.x = this.shipX;
     this.roadGridHelper.position.x = Math.round(this.shipX / 10) * 10;
     this.sunGroup.position.x = this.shipX;
@@ -1908,15 +1909,15 @@ export class HyperdriveEngine {
     this.scheduleNextFrame();
   };
 
-  private scrollEnvironment(speed: number, dt: number): void {
+  private scrollEnvironment(speed: number, dt: number, boost = false): void {
     const dz = speed * dt;
     const activeTex = this.monochromeModeActive ? this.monoTerrainTex : this.terrainTex;
-    activeTex.offset.y -= dz * (this.monochromeModeActive ? 0.022 : 0.014);
+    activeTex.offset.y = (activeTex.offset.y + (dz * activeTex.repeat.y) / 1200) % 1;
     this.roadGridHelper.position.z += dz;
     if (this.roadGridHelper.position.z > -190) this.roadGridHelper.position.z -= 10;
 
     const showWorldProps = this.runIntroPhase === 'DONE' && this.worldRevealProgress > 0.05;
-    const hideMountainsForMono = this.monochromeModeActive;
+    const hideMountainsForMono = this.monochromeModeActive || this.inVoid;
     for (let i = 0; i < this.mountainRidges.length; i++) {
       const ridge = this.mountainRidges[i];
       ridge.visible = showWorldProps && !hideMountainsForMono;
@@ -1929,16 +1930,26 @@ export class HyperdriveEngine {
       }
     }
 
-    for (let r = 0; r < this.skyRings.length; r++) {
-      const ring = this.skyRings[r];
-      ring.visible = showWorldProps && !this.inVoid;
-      ring.position.z += dz * 0.42;
-      ring.position.y = 12 + (r % 3) * 5 + (this.worldRevealProgress * 10 - 10);
-      if (ring.position.z > 30) {
-        ring.position.z -= 420;
-        ring.position.x = this.shipX + (Math.random() - 0.5) * 320;
-      }
-    }
+    if (showWorldProps && !this.inVoid) {
+      const { map } = resolveActiveSector(this.profile.selectedMap, this.distance);
+      const sector = this.gameMode === 'APOCALYPSE' ? 'VOID_ECLIPSE' : map.id;
+      const regionOffset = this.distance % CONFIG.regionLengthMeters;
+      const dynamic = this.profile.selectedMap === 'DYNAMIC_WARP' && this.gameMode !== 'APOCALYPSE';
+      const edge = Math.min(
+        CONFIG.regionLengthMeters - regionOffset,
+        this.distance < CONFIG.regionLengthMeters ? Infinity : regionOffset,
+      );
+      const reveal = dynamic ? THREE.MathUtils.smoothstep(edge, 0, 35) : 1;
+      this.world.step(
+        sector === 'DYNAMIC_WARP' ? 'SOLAR_VALLEY' : sector,
+        this.quality,
+        this.shipX,
+        dz,
+        dt,
+        boost,
+        reveal * this.worldRevealProgress,
+      );
+    } else this.world.root.visible = false;
 
     for (let i = 0; i < this.cloudClusters.length; i++) {
       const cl = this.cloudClusters[i];
@@ -1955,7 +1966,7 @@ export class HyperdriveEngine {
         !hideMountainsForMono;
       if (cl.group.position.z > 45) {
         cl.group.position.z -= 430;
-        cl.group.position.x = this.shipX + (Math.random() - 0.5) * 170;
+        cl.group.position.x = this.shipX + (this.sceneryRandom() - 0.5) * 170;
       }
     }
 
@@ -1977,11 +1988,11 @@ export class HyperdriveEngine {
       this.addCollectible('TRI', this.birdFlockGroup.position.x, 0.2, this.birdFlockGroup.position.z);
     }
     if (this.birdTimer <= 0 || this.birdFlockGroup.position.z > 30) {
-      this.birdTimer = 14 + Math.random() * 8;
+      this.birdTimer = 14 + this.sceneryRandom() * 8;
       this.birdDropCount = 0;
       this.birdFlockGroup.position.set(
-        this.shipX - 55 + Math.random() * 30,
-        11 + Math.random() * 7,
+        this.shipX - 55 + this.sceneryRandom() * 30,
+        11 + this.sceneryRandom() * 7,
         -280,
       );
     }
@@ -2001,6 +2012,15 @@ export class HyperdriveEngine {
   private updateAtmosphereAndSun(dt: number): void {
     const { map } = resolveActiveSector(this.profile.selectedMap, this.distance);
 
+    const style =
+      landscapes[
+        this.gameMode === 'APOCALYPSE'
+          ? 'VOID_ECLIPSE'
+          : map.id === 'DYNAMIC_WARP'
+            ? 'SOLAR_VALLEY'
+            : map.id
+      ];
+    this.accent.lerp(this.accentTarget.setHex(this.inVoid ? 0xbf65ff : style.light), dt * 3);
     if (this.gameMode === 'APOCALYPSE' && this.mode === 'PLAYING') {
       this.apocalypseFlashTimer -= dt;
       if (this.apocalypseFlashTimer <= 0) {
@@ -2024,18 +2044,12 @@ export class HyperdriveEngine {
       this.tmpGround.setHex(0x2a1218);
       this.tmpZenith.setHex(flash > 0 ? 0x7f1d1d : 0x1a050b);
       this.tmpSun.setHex(0xff5400);
-    } else if (this.monochromeModeActive) {
-      this.tmpSky.copy(this.tmpMonoHorizon);
-      this.tmpFog.copy(this.tmpMonoHorizon);
-      this.tmpGround.copy(this.tmpMonoGround);
-      this.tmpZenith.copy(this.tmpMonoZenith);
-      this.tmpSun.setHex(0xff9952);
     } else {
-      this.tmpSky.setHex(map.skyColor);
-      this.tmpFog.setHex(map.fogColor);
-      this.tmpGround.setHex(map.groundColor);
-      this.tmpZenith.setHex(map.skyColor).multiplyScalar(0.72);
-      this.tmpSun.setHex(map.sunColor);
+      this.tmpSky.setHex(style.haze);
+      this.tmpFog.setHex(style.haze);
+      this.tmpGround.setHex(style.ground);
+      this.tmpZenith.setHex(style.zenith);
+      this.tmpSun.setHex(style.sun);
 
       // Blend daylight -> warm golden sunset -> indigo twilight as sunElevation drops
       if (this.sunElevation < 0.55) {
@@ -2052,7 +2066,16 @@ export class HyperdriveEngine {
       }
     }
 
-    this.tmpObs.setHex(this.monochromeModeActive ? this.tmpMonoObs.getHex() : map.obstacleColor);
+    this.tmpObs.setHex(map.obstacleColor);
+    this.sunTint.lerp(this.tmpSun, dt * 3);
+    this.skyDomeMat.uniforms.uFlightTime.value = this.flightTime;
+    this.skyDomeMat.uniforms.uMist.value = this.quality === 'LOW' ? 0 : this.inVoid ? 0.06 : 0.18;
+    this.skyDomeMat.uniforms.uEclipse.value = THREE.MathUtils.damp(
+      this.skyDomeMat.uniforms.uEclipse.value,
+      style === landscapes.VOID_ECLIPSE ? 1 : 0,
+      4,
+      dt,
+    );
 
     if (this.scene.background instanceof THREE.Color) {
       this.scene.background.lerp(this.tmpSky, dt * 3.0);
@@ -2063,7 +2086,7 @@ export class HyperdriveEngine {
     (this.skyDomeMat.uniforms.uZenithColor.value as THREE.Color).lerp(this.tmpZenith, dt * 3.0);
     (this.skyDomeMat.uniforms.uHorizonColor.value as THREE.Color).lerp(this.tmpFog, dt * 3.0);
     (this.skyDomeMat.uniforms.uSunGlowColor.value as THREE.Color).lerp(this.tmpSun, dt * 3.2);
-    const sunElevY = -0.04 + this.sunElevation * 0.22;
+    const sunElevY = (-14 + this.sunElevation * 94) / 455;
     (this.skyDomeMat.uniforms.uSunDir.value as THREE.Vector3).set(0, sunElevY, -1).normalize();
 
     this.groundMat.color.lerp(this.tmpGround, dt * 3.0);
@@ -2085,18 +2108,16 @@ export class HyperdriveEngine {
     const bloomOn = Boolean(this.profile.bloomEnabled);
     this.sunCoronaSprite.visible = bloomOn;
     this.sunHalo.visible = bloomOn;
-    const targetGlowStrength = bloomOn ? (this.monochromeModeActive ? 0.61 : 1.0) : 0.0;
+    const targetGlowStrength = bloomOn ? 0.54 : 0.0;
     const uGlow = this.skyDomeMat.uniforms.uSunGlowStrength;
     if (uGlow) {
       uGlow.value = THREE.MathUtils.damp(uGlow.value as number, targetGlowStrength, 6.0, dt);
     }
-    const targetSunScale = this.monochromeModeActive ? 0.48 : 1.0;
+    const targetSunScale = this.monochromeModeActive ? 0.48 : 0.64;
     const curSunScale = THREE.MathUtils.damp(this.sunGroup.scale.x, targetSunScale, 3.0, dt);
     this.sunGroup.scale.setScalar(curSunScale);
 
-    this.sunGroup.position.y = this.monochromeModeActive
-      ? 72 + (this.sunElevation - 0.9) * 58
-      : -18 + this.sunElevation * 78;
+    this.sunGroup.position.y = sunElevY * 455;
     this.sunLight.intensity = 0.65 + this.sunElevation * 1.35;
     this.hemiLight.intensity = 0.45 + this.sunElevation * 0.5;
   }
@@ -2222,30 +2243,23 @@ export class HyperdriveEngine {
     x: number,
     y: number,
     z: number,
-    withEdges: boolean,
     colliders?: ObstacleCollider[],
-  ): THREE.Mesh {
-    const mesh = new THREE.Mesh(this.unitBoxGeo, this.obstacleMat);
-    mesh.scale.set(w, h, d);
-    mesh.position.set(x, y, z);
-    group.add(mesh);
-    if (withEdges) {
-      const edges = new THREE.LineSegments(this.unitBoxEdgeGeo, this.obstacleEdgeMat);
-      edges.scale.set(w, h, d);
-      edges.position.set(x, y, z);
-      group.add(edges);
+  ): void {
+    let transforms = this.blockTransforms.get(group);
+    if (!transforms) {
+      transforms = [];
+      this.blockTransforms.set(group, transforms);
     }
+    transforms.push(new THREE.Matrix4().makeScale(w, h, d).setPosition(x, y, z));
     if (colliders) {
       colliders.push({ ox: x, oz: z, w, h, d });
     }
-    return mesh;
   }
 
   private spawnObstacle(zPos: number, band: 'CENTER' | 'LEFT' | 'RIGHT' = 'CENTER'): void {
     const { regionIndex } = resolveActiveSector(this.profile.selectedMap, this.distance);
     const isMono = this.monochromeModeActive;
     const isFlank = band !== 'CENTER';
-    const drawEdges = isMono && !isFlank;
 
     const pool: ObstacleEntity['type'][] = isMono
       ? isFlank
@@ -2338,7 +2352,7 @@ export class HyperdriveEngine {
       for (const s of specs) {
         const cx = cursorX + s.bw / 2;
         const cz = (this.rng() - 0.5) * 1.4;
-        this.addObstacleBlock(group, s.bw, s.bh, s.bd, cx, s.bh / 2, cz, drawEdges, colliders);
+        this.addObstacleBlock(group, s.bw, s.bh, s.bd, cx, s.bh / 2, cz, colliders);
         cursorX += s.bw;
       }
       width = totalW;
@@ -2349,12 +2363,12 @@ export class HyperdriveEngine {
       width = (isFlank ? 13.5 : 6.0) + this.rng() * (isFlank ? 13.0 : 5.4);
       height = (isFlank ? 7.0 : 5.2) + this.rng() * (isFlank ? 9.5 : 5.8);
       depth = (isFlank ? 8.0 : 4.8) + this.rng() * (isFlank ? 6.5 : 4.2);
-      this.addObstacleBlock(group, width, height, depth, 0, height / 2, 0, drawEdges, colliders);
+      this.addObstacleBlock(group, width, height, depth, 0, height / 2, 0, colliders);
     } else if (type === 'LOW_BARRIER') {
       width = 7.5;
       height = 1.85;
       depth = 2.0;
-      this.addObstacleBlock(group, width, height, depth, 0, height / 2, 0, drawEdges, colliders);
+      this.addObstacleBlock(group, width, height, depth, 0, height / 2, 0, colliders);
       if (!isMono) {
         const stripe = new THREE.Mesh(this.unitBoxGeo, this.obstacleAccentMat);
         stripe.scale.set(width + 0.08, 0.25, depth + 0.08);
@@ -2365,8 +2379,8 @@ export class HyperdriveEngine {
       width = 9.2;
       height = 1.65;
       depth = 1.6;
-      this.addObstacleBlock(group, 1.1, 4.4, 1.4, -4.3, 2.2, 0, false, colliders);
-      this.addObstacleBlock(group, 1.1, 4.4, 1.4, 4.3, 2.2, 0, false, colliders);
+      this.addObstacleBlock(group, 1.1, 4.4, 1.4, -4.3, 2.2, 0, colliders);
+      this.addObstacleBlock(group, 1.1, 4.4, 1.4, 4.3, 2.2, 0, colliders);
       const beam = new THREE.Mesh(this.laserBeamGeo, this.laserBeamMat);
       beam.rotation.z = Math.PI / 2;
       beam.position.y = 1.35;
@@ -2385,9 +2399,9 @@ export class HyperdriveEngine {
       width = 12.4;
       height = 7.2;
       depth = 11.0;
-      this.addObstacleBlock(group, 2.4, 7.2, depth, -5.0, 3.6, 0, drawEdges, colliders);
-      this.addObstacleBlock(group, 2.4, 7.2, depth, 5.0, 3.6, 0, drawEdges, colliders);
-      this.addObstacleBlock(group, 12.4, 2.6, depth, 0, 5.9, 0, drawEdges);
+      this.addObstacleBlock(group, 2.4, 7.2, depth, -5.0, 3.6, 0, colliders);
+      this.addObstacleBlock(group, 2.4, 7.2, depth, 5.0, 3.6, 0, colliders);
+      this.addObstacleBlock(group, 12.4, 2.6, depth, 0, 5.9, 0);
       {
         const warnStrip = new THREE.Mesh(this.unitBoxGeo, this.obstacleAccentMat);
         warnStrip.scale.set(7.6, 0.28, depth + 0.1);
@@ -2413,7 +2427,7 @@ export class HyperdriveEngine {
       width = isMono ? 3.8 : 3.2;
       height = isMono ? 17.5 : 13.5;
       depth = isMono ? 3.8 : 3.2;
-      this.addObstacleBlock(group, width, height, depth, 0, height / 2, 0, drawEdges, colliders);
+      this.addObstacleBlock(group, width, height, depth, 0, height / 2, 0, colliders);
       if (!isMono) {
         const beacon = new THREE.Mesh(this.unitBoxGeo, this.obstacleAccentMat);
         beacon.scale.set(width + 0.14, 0.45, depth + 0.14);
@@ -2425,7 +2439,7 @@ export class HyperdriveEngine {
       height = isMono ? 22 : 18;
       depth = isMono ? 3.8 : 3.4;
       if (isMono) {
-        this.addObstacleBlock(group, width, height, depth, 0, height / 2, 0, drawEdges, colliders);
+        this.addObstacleBlock(group, width, height, depth, 0, height / 2, 0, colliders);
       } else {
         const spire = new THREE.Mesh(this.tiltingConeGeo, this.obstacleMat);
         spire.rotation.y = Math.PI / 4;
@@ -2437,9 +2451,9 @@ export class HyperdriveEngine {
       width = 10.4;
       height = isMono ? 13.5 : 2.2;
       depth = isMono ? 3.8 : 2.4;
-      this.addObstacleBlock(group, 2.4, 14, depth, -4.4, 7, 0, drawEdges, colliders);
-      this.addObstacleBlock(group, 2.4, 14, depth, 4.4, 7, 0, drawEdges, colliders);
-      this.addObstacleBlock(group, 11.2, 2.4, depth, 0, 12.8, 0, drawEdges);
+      this.addObstacleBlock(group, 2.4, 14, depth, -4.4, 7, 0, colliders);
+      this.addObstacleBlock(group, 2.4, 14, depth, 4.4, 7, 0, colliders);
+      this.addObstacleBlock(group, 11.2, 2.4, depth, 0, 12.8, 0);
       if (!isMono) {
         const sill = new THREE.Mesh(this.unitBoxGeo, this.obstacleAccentMat);
         sill.scale.set(6.4, 1.4, 1.2);
@@ -2452,7 +2466,7 @@ export class HyperdriveEngine {
       width = (isFlank ? 6.2 : 3.8) + this.rng() * (isFlank ? 5.2 : 3.0);
       height = (isFlank ? 22 : 18) + this.rng() * 18;
       depth = (isFlank ? 5.5 : 3.8) + this.rng() * 3.0;
-      this.addObstacleBlock(group, width, height, depth, 0, height / 2, 0, drawEdges, colliders);
+      this.addObstacleBlock(group, width, height, depth, 0, height / 2, 0, colliders);
     }
 
     // Ground directional shadow strip stretched toward +Z
@@ -2527,22 +2541,8 @@ export class HyperdriveEngine {
     let spinNode: THREE.Object3D | undefined;
 
     if (type === 'TRI') {
-      // Video-matched airy translucent cyan triangle prism + bright edge outline + camera-facing circular halo (shared geometries!)
-      const centerY = 1.6 + yOffset;
-      spinNode = new THREE.Group();
-      spinNode.position.y = centerY;
-
-      const prism = new THREE.Mesh(this.triPrismGeo, this.triMat);
-      const edges = new THREE.LineSegments(this.triPrismEdgeGeo, this.triEdgeMat);
-      const outerGlow = new THREE.Mesh(this.triOuterGlowGeo, this.triEdgeOuterMat);
-      spinNode.add(prism, outerGlow, edges);
-
-      // Billboard circular white-cyan halo kept directly on group (never spins edge-on!)
-      const haloRing = new THREE.Mesh(this.triHaloRingGeo, this.triHaloMat);
-      haloRing.position.set(0, centerY, -0.05);
-      const haloGlow = new THREE.Mesh(this.triHaloGlowGeo, this.triOuterGlowMat);
-      haloGlow.position.set(0, centerY, -0.08);
-      group.add(spinNode, haloRing, haloGlow);
+      spinNode = new THREE.Object3D();
+      spinNode.position.y = 1.6 + yOffset;
     } else if (type === 'BOOST') {
       const ring = new THREE.Mesh(this.boostRingGeo, this.boostMat);
       ring.position.y = 1.65 + yOffset;
@@ -3149,9 +3149,11 @@ export class HyperdriveEngine {
       abilityActiveTimer: this.abilityActiveTimer,
       activeBiomeName: this.inVoid
         ? 'VOID DIMENSION'
-        : regionIndex >= 5
-          ? `${map.name} · LABYRINTH`
-          : map.name,
+        : this.gameMode === 'APOCALYPSE'
+          ? 'APOCALYPSE'
+          : regionIndex >= 5
+            ? `${map.name} · LABYRINTH`
+            : map.name,
       regionIndex,
       regionProgress,
       dailySeedKey: this.dailySeedKey,
@@ -3496,10 +3498,21 @@ export class HyperdriveEngine {
     this.sound.init();
     this.clearWorldEntities();
 
+    this.world.reset();
+    this.skyDomeMat.uniforms.uEclipse.value = 0;
     this.flightTime = 0;
     this.passChain = 0;
     this.lastPass = -Infinity;
     this.dailySeedKey = getDailySeedKey();
+    this.sceneryRandom = createSeededRng('sky:' + this.dailySeedKey);
+    this.birdTimer = 14;
+    this.birdDropCount = 0;
+    this.birdFlockGroup.position.set(-28, 12, -190);
+    this.cloudClusters.forEach((cl, i) => {
+      const x = (i - this.cloudClusters.length * 0.5) * 26 + ((i % 2) * 9 - 4);
+      cl.group.position.set(x, 46 + (i % 3) * 8, -70 - i * 48);
+      cl.shadowMesh.position.set(x, 0.028, cl.group.position.z + 18);
+    });
     this.rng = this.gameMode === 'DAILY' ? createSeededRng(this.dailySeedKey) : Math.random;
 
     const stats = getActiveShipStats(this.profile, this.profile.selectedShip);
@@ -3569,6 +3582,8 @@ export class HyperdriveEngine {
     this.shipMeshGroup.rotation.set(0, 0, 0);
     this.skyDome.position.set(0, 0, 0);
     this.groundMesh.position.x = 0;
+    this.monoTerrainTex.offset.set(0, 0);
+    this.terrainTex.offset.set(0, 0);
     this.roadGridHelper.position.x = 0;
     this.sunGroup.position.x = 0;
     this.monochromeModeActive = this.gameMode === 'ENDLESS';
@@ -3676,6 +3691,7 @@ export class HyperdriveEngine {
   }
 
   returnToMenu(view: MenuView = 'MAIN'): void {
+    this.clearWorldEntities();
     this.mode = 'MENU';
     this.menuView = view;
     this.runIntroPhase = 'NONE';
@@ -3684,7 +3700,7 @@ export class HyperdriveEngine {
     this.introHouseGroup.visible = false;
     this.playerGroup.visible = true;
     this.contactShadow.visible = Boolean(this.profile.shadowsEnabled);
-    this.skyRings.forEach((r) => (r.visible = false));
+    this.world.root.visible = false;
     this.introContrails.forEach((r) => (r.visible = false));
     this.camera.rotation.z = 0;
     this.camRollCurrent = 0;
@@ -3717,6 +3733,8 @@ export class HyperdriveEngine {
     );
     this.hangarPlatformGroup.visible = true;
     this.groundMesh.position.x = 0;
+    this.monoTerrainTex.offset.set(0, 0);
+    this.terrainTex.offset.set(0, 0);
     this.roadGridHelper.position.x = 0;
     this.sunGroup.position.x = 0;
     this.sound.setEngineTelemetry(0, false, false);
@@ -3795,6 +3813,20 @@ export class HyperdriveEngine {
     this.clearWorldEntities();
     disposeShipGeometries(this.shipMeshGroup);
     this.hangarTunnel.dispose();
+    this.world.dispose();
+    this.triBatch.dispose();
+    this.glowMap.dispose();
+    this.nozzleMaterial.dispose();
+    this.contactShadow.geometry.dispose();
+    if (this.contactShadow.material instanceof THREE.Material)
+      this.contactShadow.material.dispose();
+    this.blocks.dispose();
+    this.groundMat.dispose();
+    this.groundMesh.geometry.dispose();
+    this.mountainRidges[0]?.geometry.dispose();
+    for (const cloud of this.cloudClusters)
+      for (const puff of cloud.group.children)
+        if (puff instanceof THREE.Mesh) puff.geometry.dispose();
 
     this.shipMaterials.hullPrimaryMat.dispose();
     this.shipMaterials.hullSecondaryMat.dispose();
@@ -3808,7 +3840,6 @@ export class HyperdriveEngine {
 
     this.obstacleMat.map?.dispose();
     this.obstacleMat.dispose();
-    this.obstacleEdgeMat.dispose();
     this.obstacleAccentMat.dispose();
     this.laserBeamMat.dispose();
     this.boulderMat.dispose();
@@ -3823,13 +3854,6 @@ export class HyperdriveEngine {
     this.monoTerrainTex.dispose();
     this.sunCoronaTex.dispose();
     this.sunCoronaMat.dispose();
-    this.triMat.dispose();
-    this.triEdgeMat.dispose();
-    this.triEdgeOuterMat.dispose();
-    this.triHaloMat.dispose();
-    this.triOuterGlowMat.dispose();
-    this.skyRingMat.dispose();
-    this.skyRingGlowMat.dispose();
     this.contrailTex?.dispose();
     this.boostMat.dispose();
     this.jumpItemMat.dispose();
@@ -3837,12 +3861,6 @@ export class HyperdriveEngine {
     this.portalItemMat.dispose();
     this.particleGeo.dispose();
     this.unitBoxGeo.dispose();
-    this.unitBoxEdgeGeo.dispose();
-    this.triPrismGeo.dispose();
-    this.triPrismEdgeGeo.dispose();
-    this.triOuterGlowGeo.dispose();
-    this.triHaloRingGeo.dispose();
-    this.triHaloGlowGeo.dispose();
     this.boostRingGeo.dispose();
     this.boostCoreGeo.dispose();
     this.jumpArrowGeo.dispose();

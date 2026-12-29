@@ -232,6 +232,19 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           <span>{telemetry.inShadow ? 'SHADOW' : 'SOLAR'} {Math.round(telemetry.solarBattery)}% · {telemetry.shieldCharges} SHIELD</span>
         </div>
       )}
+      {!inIntro && !inTutorial && telemetry.mode === 'PLAYING' && (
+        <div className="route-gauge">
+          <div>
+            R{telemetry.regionIndex} · {telemetry.activeBiomeName}
+          </div>
+          <div className="mt-1 h-[2px] bg-white/25">
+            <div
+              className="h-full bg-cyan-200"
+              style={{ width: 100 * telemetry.regionProgress + '%' }}
+            />
+          </div>
+        </div>
+      )}
       {/* Boost speed peripheral glow */}
       <div
         className={`fixed inset-0 pointer-events-none z-[6] transition-opacity duration-200 ${
