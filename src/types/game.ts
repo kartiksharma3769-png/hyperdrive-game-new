@@ -212,6 +212,8 @@ export interface PlayerProfile {
   showTouchHud: boolean;
   claimedAchievements: string[];
   lastDailyClaim: number;
+  grantClaimed?: boolean;
+  lastPod?: string;
   privacyAccepted: boolean;
   starterChallengeSeen: boolean;
   starterChallengeDone: boolean;
@@ -232,6 +234,7 @@ export interface PlayerProfile {
   showFps: boolean;
   cameraMode?: CameraMode;
   qualityPreset?: QualityPreset;
+  effects?: Record<import('../game/graphics').Effect,boolean>;
 }
 
 export interface AchievementSpec {

@@ -611,16 +611,41 @@ export const ACHIEVEMENTS_CATALOG: AchievementSpec[] = [
 ];
 
 const CONTRACT_TEMPLATES: Omit<ContractItem, 'progress'>[] = [
-  { type: 'distance', title: 'GLIDE 1,500 METERS', target: 1500, reward: 400, xpReward: 250 },
-  { type: 'tris', title: 'COLLECT 20 TRIS', target: 20, reward: 450, xpReward: 300 },
-  { type: 'boosts', title: 'HIT 5 SPEED BOOSTS', target: 5, reward: 480, xpReward: 320 },
-  { type: 'portals', title: 'ENTER 2 VOID PORTALS', target: 2, reward: 520, xpReward: 350 },
-  { type: 'perfect_region', title: 'CLEAR 1 PERFECT REGION', target: 1, reward: 600, xpReward: 420 },
+  { type: 'distance', title: 'SKY MARATHON', target: 6000, reward: 1500, xpReward: 950 },
+  { type: 'tris', title: 'COLLECT TRIS', target: 80, reward: 1750, xpReward: 1100 },
+  { type: 'boosts', title: 'HIT SPEED BOOSTS', target: 16, reward: 1550, xpReward: 1000 },
+  { type: 'portals', title: 'ENTER VOID PORTALS', target: 6, reward: 1700, xpReward: 1100 },
+  { type: 'perfect_region', title: 'CLEAR PERFECT REGIONS', target: 4, reward: 2400, xpReward: 1600 },
 ];
 
 export function createContract(typeIndex: number): ContractItem {
-  const tpl = CONTRACT_TEMPLATES[typeIndex % CONTRACT_TEMPLATES.length];
-  return { ...tpl, progress: 0 };
+  return { ...CONTRACT_TEMPLATES[typeIndex % CONTRACT_TEMPLATES.length], progress: 0 };
+}
+
+// Cycle through all five goals, skipping those already on the pilot's board.
+export function nextContract(board:ContractItem[], index:number):ContractItem{
+  const start=CONTRACT_TEMPLATES.findIndex(t=>t.type===board[index].type);
+  for(let offset=1;offset<=CONTRACT_TEMPLATES.length;offset++){
+    const next=createContract(start+offset);
+    if(!board.some(c=>c.type===next.type))return next;
+  }
+  return createContract(index);
+}
+
+export function upgradeContracts(board:ContractItem[]):ContractItem[]{
+  const active:ContractItem[]=[];
+  for(const old of board){
+    const tpl=CONTRACT_TEMPLATES.find(t=>t.type===old.type);
+    if(!tpl||active.some(c=>c.type===old.type))continue;
+    // Keep the earned fraction and scale up the reward with the longer objective.
+    const fraction=old.target>0?Math.min(1,old.progress/old.target):0;
+    active.push({...tpl,progress:old.target===tpl.target?Math.min(old.progress,tpl.target):fraction*tpl.target});
+  }
+  for(let i=0;active.length<3;i++){
+    const c=createContract(i);
+    if(!active.some(a=>a.type===c.type))active.push(c);
+  }
+  return active;
 }
 
 export function getShipUpgradeRecord(

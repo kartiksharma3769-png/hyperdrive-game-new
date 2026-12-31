@@ -1,3 +1,4 @@
+import {effectsDefaults} from './graphics';
 import type { GameMode } from '../types/game';
 
 /**
@@ -307,7 +308,17 @@ export function shouldUseLandscapeViewportRotation(
   isCoarsePointer: boolean,
 ): boolean {
   if (width <= 0 || height <= 0) return false;
-  return height > width && (isCoarsePointer || width <= 640);
+  return height > width && isCoarsePointer;
+}
+
+// A narrow desktop window stays upright. A phone with rotation locked gets
+// a clockwise stage so its long edge still maps to the flight's horizontal axis.
+export function landscapeStage(width: number, height: number, touch: boolean) {
+  const rotated = shouldUseLandscapeViewportRotation(width, height, touch);
+  const w = Math.max(1, rotated ? height : width);
+  const h = Math.min(Math.max(1, rotated ? width : height), w * 0.8);
+  const scale = Math.min(1, w / 640, h / 320);
+  return { rotated, width: w / scale, height: h / scale, scale };
 }
 
 /**
@@ -491,6 +502,7 @@ export function getFlightLoadingTip(seed: number): string {
 }
 
 export const DEFAULT_ADVANCED_OPTIONS = {
+  effects: effectsDefaults,
   bloomEnabled: true,
   renderScale: 100 as 50 | 75 | 100,
   fpsLimit: 60 as 30 | 60 | 0,
@@ -558,7 +570,7 @@ export function toRomanNumeral(num: number): string {
 
 export function formatQualityLabel(q: string): string {
   if (q === 'LOW') return 'Low';
-  if (q === 'MOBILE_HIGH') return 'Mobile High';
+  if (q === 'MOBILE_HIGH') return 'Medium';
   if (q === 'HIGH') return 'High';
   return 'Ultra';
 }
@@ -854,4 +866,13 @@ export function computeCrashCameraPose(
     lookAtZ: -26 - drift,
     roll: 0.28 * eased + Math.sin(t * 0.35) * 0.035,
   };
+}
+
+// Start about halfway up each craft's speed range, preserving upgrade headroom.
+export function launchSpeed(base: number, top: number) {
+  return base + .52 * (top - base);
+}
+
+export function crossesPickup(start: number, end: number) {
+  return start <= 2.2 && end >= -2.2;
 }
